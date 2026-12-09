@@ -237,6 +237,116 @@ const PERSONA_TEMPLATES = {
   },
 }
 
+/** Heading words that mean "household rules", not character. */
+const HOUSE_RULE_HEADINGS = [
+  '铁律', '家规', '规矩', '边界', '安全', '下载', '方法', '内部通信', '说人话', '输出',
+  'iron', 'rules', 'safety', 'security',
+]
+
+/** Heading words that name a character section. */
+const CHARACTER_HEADINGS = [
+  ['identity', ['身份', '外形', '外貌', 'appearance']],
+  ['background', ['背景', '经历', 'lore', 'backstory']],
+  ['persona', ['性格', 'persona', '关系']],
+  ['speech', ['说话', '语气', '口吻', 'speech', 'voice', '风格']],
+  ['scene', ['开场', '开场白', '开场处境', 'scene']],
+  ['examples', ['示例', '对话', '示例对话', 'examples', 'greeting']],
+  ['role', ['角色', 'role']],
+]
+
+/**
+ * Split a ROLE.md into the sections a persona card carries.
+ *
+ * The body is grouped by its `##` headings: a heading naming a character
+ * (identity, background, speech, scene) becomes a section; a heading naming a
+ * household rule stays out — those belong to ROLE.md, and copying them into a
+ * card would make the two argue. Unmatched prose lands in one section so the
+ * import never silently loses text.
+ *
+ * @param {string} source - the ROLE.md text.
+ * @returns {{ template: string, sections: Record<string, { on: boolean, text: string }> }} the mapping.
+ */
+function mapRoleDocument(source) {
+  const body = source.replace(/^---[\s\S]*?---/, '')
+  /** @type {Map<string, string[]>} heading → body lines */
+  const groups = new Map()
+  /** @type {string[]} */
+  const intro = []
+  let heading = ''
+  for (const line of body.split(/\r?\n/)) {
+    const match = /^#{1,6}\s+(.*)$/.exec(line)
+    if (match === null) {
+      if (heading === '') intro.push(line)
+      else groups.set(heading, [...(groups.get(heading) ?? []), line])
+      continue
+    }
+    heading = match[1].trim()
+    if (!groups.has(heading)) groups.set(heading, [])
+  }
+
+  /** @returns {string|null} the section key a heading names, or null for a rule. */
+  /** @param {string} name the heading text. */
+  const keyFor = (name) => {
+    const lower = name.toLowerCase()
+    if (HOUSE_RULE_HEADINGS.some((word) => lower.includes(word))) return null
+    for (const [key, words] of CHARACTER_HEADINGS) {
+      if (words.some((word) => lower.includes(word))) return key
+    }
+    return 'extra'
+  }
+
+  /** @type {Map<string, string[]>} section key → lines */
+  const sections = new Map()
+  const push = (key, value) => {
+    if (value.trim() === '') return
+    sections.set(key, [...(sections.get(key) ?? []), value])
+  }
+  push('brief', intro.join('\n'))
+  for (const [name, groupLines] of groups) {
+    const value = groupLines.join('\n')
+    if (value.trim() === '') continue
+    const key = keyFor(name)
+    if (key !== null) push(key, value)
+  }
+
+  const out = {}
+  for (const [key, groupLines] of sections) {
+    const value = groupLines.join('\n').trim()
+    if (value === '') continue
+    // Everything comes across with its switch on: an import that silently
+    // half-fills the card is worse than one that costs more until you trim it.
+    out[key] = { on: true, text: value }
+  }
+  // A role whose whole body is rules keeps its one-liner, so the import still
+  // yields a usable card.
+  if (Object.keys(out).length === 0) out.brief = { on: true, text: firstProseLine(source) }
+  const template = /cosplay|扮演|roleplay/i.test(source) ? 'cosplay' : 'expert'
+  return { template, sections: out }
+}
+
+/**
+ * Sections an imported card carries beyond its template.
+ *
+ * A card keeps every section its import found, so switching the template never
+ * drops text; these are the ones the template does not declare.
+ *
+ * @param {object} incoming - the submitted sections.
+ * @param {{ sections: object[] }} template - the card's template.
+ * @returns {Array<{ key: string, label: string, limit: number, on: boolean }>} extra specs.
+ */
+function extraSectionsOf(incoming, template) {
+  const known = new Set(template.sections.map((spec) => spec.key))
+  const out = []
+  for (const [key, section] of Object.entries(incoming ?? {})) {
+    if (known.has(key) || section === null || typeof section !== 'object') continue
+    const value = text(section.text)
+    if (value === '') continue
+    out.push({ key, label: key, limit: Math.max(value.length, 1), on: section.on === true })
+  }
+  return out
+}
+
+
 /** Absolute ceiling for one card: above this it is refused, not merely warned. */
 const PERSONA_HARD_LIMIT = 3000
 /** Ceiling for the sections that are actually on: only those are sent every turn. */
@@ -291,7 +401,7 @@ function cleanPersona(raw) {
   const template = templateOf(text(raw.template))
   const sections = {}
   const stored = raw.sections !== null && typeof raw.sections === 'object' ? raw.sections : {}
-  for (const spec of template.sections) {
+  for (const spec of [...template.sections, ...extraSectionsOf(stored, template)]) {
     const section = stored[spec.key]
     if (section === null || typeof section !== 'object') continue
     const body = text(section.text).slice(0, 4000)
@@ -309,6 +419,13 @@ function cleanPersona(raw) {
   }
 }
 
+/** The label a section gets in the injected text, for keys the template does not declare. */
+function specLabel(template, key) {
+  const spec = template.sections.find((item) => item.key === key)
+  return spec?.label ?? key
+}
+
+
 /**
  * Render the persona block a session sees. Only enabled, non-empty sections
  * are included, so the default card costs one short line.
@@ -319,14 +436,12 @@ function personaText(persona) {
   if (persona === undefined) return ''
   const lines = []
   const template = templateOf(persona.template)
-  for (const spec of template.sections) {
-    const key = spec.key
-    const section = persona.sections?.[key]
+  for (const [key, section] of Object.entries(persona.sections ?? {})) {
     if (section === undefined || section.on !== true) continue
     const body = text(section.text)
     if (body === '') continue
     if (key === 'brief') lines.push(`角色：${persona.name}。${body}`)
-    else lines.push(`${spec.label}：${body}`)
+    else lines.push(`${specLabel(template, key)}：${body}`)
   }
   return lines.join('\n')
 }
@@ -731,7 +846,7 @@ export function apply(ctx, config = {}) {
       const sections = {}
       const overs = []
       let total = 0
-      for (const spec of template.sections) {
+      for (const spec of [...template.sections, ...extraSectionsOf(incoming, template)]) {
         const section = incoming[spec.key]
         const bodyText = text(section?.text).slice(0, 4000)
         if (bodyText === '') continue
@@ -829,14 +944,14 @@ export function apply(ctx, config = {}) {
       const meta = parseRoleFrontMatter(source)
       const folder = requested.slice(root.length + 1).split(/[\\/]/)[0]
       const personaId = idOf(meta.id ?? '') || idOf(folder)
-      const description = text(meta.description) || firstProseLine(source)
+      const mapped = mapRoleDocument(source)
       const persona = {
         id: personaId,
         name: text(meta.name) || folder,
-        description: description.slice(0, 200),
-        // Only the one-line identity comes across: the rest of ROLE.md is the
-        // role plugin's business (house rules live in its `##` sections).
-        sections: description === '' ? {} : { brief: { on: true, text: description } },
+        description: text(meta.description).slice(0, 200),
+        template: mapped.template,
+        // Every section the mapping found, so nothing is silently dropped.
+        sections: mapped.sections,
         roleMd: requested,
       }
       state.personas = { ...state.personas, [personaId]: persona }
