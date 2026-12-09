@@ -42,6 +42,8 @@ window.__ModuleLoader__.load({
       tabPresets: '预设管理',
       tabPersona: '人设卡',
       fieldPersona: '人设卡',
+      fieldAutoBind: '自动认人',
+      autoBindHint: '开：新会话按工作区绑到对应 agent（dsh-auto-bind 的规则表）。约 +0~50 token/轮。',
       inheritPersona: '跟随系统默认人设',
       personaHint: '分段注入：只开需要的那几段，其余不占 token。默认只注入一句话。',
       personaNew: '新建人设卡',
@@ -123,6 +125,8 @@ window.__ModuleLoader__.load({
       tabPresets: 'Presets',
       tabPersona: 'Persona',
       fieldPersona: 'Persona',
+      fieldAutoBind: 'Auto-bind',
+      autoBindHint: 'On: a new session binds to the agent its directory names (dsh-auto-bind rules). Roughly +0-50 tokens per turn.',
       inheritPersona: 'Follow the system default persona',
       personaHint: 'Sectioned injection: only enabled sections cost tokens.',
       personaNew: 'New persona',
@@ -260,8 +264,11 @@ window.__ModuleLoader__.load({
 .wd-switch[aria-checked="true"] i{background:var(--dsw-alias-brand-primary,#3b82f6);justify-content:flex-end}
 .wd-switch i b{width:16px;height:16px;border-radius:999px;background:#fff;margin:2px}
 .wd-switch span{font-size:12.5px;padding-right:9px;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
+.wd-toggle{display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px;
+  color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
+.wd-toggle input{accent-color:var(--dsw-alias-brand-primary,#3b82f6);cursor:pointer}
 .wd-table{display:flex;flex-direction:column;min-width:0}
-.wd-colhead,.wd-row{display:grid;grid-template-columns:minmax(140px,.95fr) minmax(132px,.9fr) minmax(132px,.9fr) minmax(120px,.82fr) minmax(132px,.9fr);
+.wd-colhead,.wd-row{display:grid;grid-template-columns:minmax(130px,.9fr) minmax(126px,.88fr) minmax(126px,.88fr) minmax(116px,.8fr) minmax(126px,.88fr) minmax(84px,.6fr);
   gap:12px;align-items:center;min-width:0}
 .wd-colhead{padding:0 0 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .wd-colhead span{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;
@@ -599,6 +606,7 @@ window.__ModuleLoader__.load({
                   h('span', null, label('preset', t('fieldPreset'))),
                   h('span', null, label('permission', t('fieldPermission'))),
                   h('span', null, label('persona', t('fieldPersona'))),
+                  h('span', null, t('fieldAutoBind')),
                 ),
                 rows.map((row) =>
                   h('div', { key: row.path, className: 'wd-row' },
@@ -645,6 +653,22 @@ window.__ModuleLoader__.load({
                         emptyLabel: t('inheritPersona'),
                         onChange: (value) => void post({ action: 'set-workspace-persona', path: row.path, persona: value }),
                       }),
+                    ),
+                    h('div', { className: 'wd-cell' },
+                      h('span', { className: 'wd-field-label' }, t('fieldAutoBind')),
+                      h('label', { className: 'wd-toggle', title: t('autoBindHint') },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: row.autoBind === true,
+                          disabled: busy,
+                          onChange: (event) => void post({
+                            action: 'set-workspace-autobind',
+                            path: row.path,
+                            value: event.currentTarget.checked,
+                          }),
+                        }),
+                        h('span', { className: 'wd-toggle-text' }, row.autoBind === true ? '开' : '关'),
+                      ),
                     ),
                   ),
                 ),

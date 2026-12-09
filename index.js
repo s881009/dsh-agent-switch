@@ -197,11 +197,19 @@ function presetRows(tools) {
  * docs/prompt-research.md: style is what a persona buys, so no template ever
  * carries tool discipline or safety rules.
  */
+/**
+ * Whether a new session in a workspace is bound to the agent the workspace's
+ * directory names, the way dsh-auto-bind does it. The plugin owns the rules; this
+ * only mirrors its switch so the page can show it beside the persona cards.
+ */
+const AUTO_BIND_ROW_ID = 'auto-bind'
+
+
 const PERSONA_TEMPLATES = {
   minimal: {
     id: 'minimal',
-    name: '极简',
-    hint: '一句话定义，默认形态。',
+    name: '身份',
+    hint: '一句话定义他是谁、他的存在。',
     total: 200,
     sections: [
       { key: 'brief', label: '一句话', limit: 120, on: true },
@@ -470,12 +478,16 @@ function cleanState(raw) {
     const agentPreset = text(entry.agentPreset ?? entry.preset)
     const permissionPreset = text(entry.permissionPreset)
     const persona = idOf(entry.persona)
-    if (model === null && agentPreset === '' && permissionPreset === '' && persona === '') continue
+    // Auto-binding is a per-workspace switch: on binds the new session to the
+    // agent the workspace's directory names, the way dsh-auto-bind does it.
+    const autoBind = entry.autoBind === true
+    if (model === null && agentPreset === '' && permissionPreset === '' && persona === '' && !autoBind) continue
     workspaces[key] = {
       model,
       agentPreset: agentPreset === '' ? null : agentPreset,
       permissionPreset: permissionPreset === '' ? null : permissionPreset,
       persona: persona === '' ? null : persona,
+      autoBind,
     }
   }
   const presets = {}
@@ -732,6 +744,7 @@ export function apply(ctx, config = {}) {
         agentPreset: entry?.agentPreset ?? null,
         permissionPreset: entry?.permissionPreset ?? null,
         persona: entry?.persona ?? null,
+        autoBind: entry?.autoBind === true,
       }
     })
     // A stored directory that is no longer registered still shows, so its
@@ -745,6 +758,7 @@ export function apply(ctx, config = {}) {
         agentPreset: entry.agentPreset ?? null,
         permissionPreset: entry.permissionPreset ?? null,
         persona: entry.persona ?? null,
+        autoBind: entry.autoBind === true,
       })
     }
     let deploymentDefault = null
@@ -792,13 +806,14 @@ export function apply(ctx, config = {}) {
     const entryFor = (path) => {
       const key = pathKey(path)
       if (key === '') return null
-      const entry = state.workspaces[key] ?? { model: null, agentPreset: null, permissionPreset: null, persona: null }
+      const entry = state.workspaces[key] ?? { model: null, agentPreset: null, permissionPreset: null, persona: null, autoBind: false }
       return { key, entry }
     }
 
     /** Write back one entry, dropping it when nothing is configured. */
     const saveEntry = async (key, entry) => {
-      const empty = entry.model === null && entry.agentPreset === null && entry.permissionPreset === null && entry.persona === null
+      const empty = entry.model === null && entry.agentPreset === null && entry.permissionPreset === null
+        && entry.persona === null && entry.autoBind !== true
       if (empty) delete state.workspaces[key]
       else state.workspaces = { ...state.workspaces, [key]: entry }
       await persist()
@@ -825,12 +840,14 @@ export function apply(ctx, config = {}) {
     }
 
     if (action === 'set-workspace-preset' || action === 'set-workspace-permission'
-      || action === 'set-workspace-persona') {
+      || action === 'set-workspace-persona'
+      || action === 'set-workspace-autobind') {
       const target = entryFor(body.path)
       if (target === null) return { status: 400, payload: { ok: false, error: 'missing workspace path' } }
       const value = text(body.preset ?? body.persona)
       if (action === 'set-workspace-preset') target.entry.agentPreset = value === '' ? null : value
       else if (action === 'set-workspace-permission') target.entry.permissionPreset = value === '' ? null : value
+      else if (action === 'set-workspace-autobind') target.entry.autoBind = body.value === true
       else target.entry.persona = idOf(value) === '' ? null : idOf(value)
       await saveEntry(target.key, target.entry)
       return { status: 200, payload: await snapshot() }
@@ -1028,6 +1045,49 @@ export function apply(ctx, config = {}) {
   // ── The new-session seam ──────────────────────────────────────────────────
   // One root agent, one directory. A throwing listener would roll back the
   // whole creation transaction, so this is total.
+/**
+ * Bind a new session to the agent its working directory names.
+ *
+ * The rule table is read from dsh-auto-bind's own config row, so this plugin
+ * mirrors its switch instead of keeping a second copy of the table. A directory
+ * with no rule is left alone: binding nothing is the honest answer.
+ *
+ * @param {object} agent - the agent being created.
+ * @param {string} directory - its working directory.
+ * @returns {Promise<string>} the agent id bound, or '' when no rule names it.
+ */
+async function bindWorkspaceAgent(agent, directory) {
+  const rules = autoBindRules()
+  const key = pathKey(directory)
+  for (const rule of rules) {
+    if (rule.dir === '' || pathKey(rule.dir) !== key) continue
+    if (rule.agent === '' || rule.agent === undefined) continue
+    const registry = ctx.get('agents')
+    if (registry !== undefined && typeof registry.setBinding === 'function') {
+      await registry.setBinding(agent.session.id, rule.agent)
+    }
+    return String(rule.agent)
+  }
+  return ''
+}
+
+/**
+ * The dsh-auto-bind rule table, read from its config row.
+ *
+ * @returns {Array<{ dir: string, agent: string, role?: string }>} the rules.
+ */
+function autoBindRules() {
+  // dsh-auto-bind owns the table; read it from the loader so a rule added there
+  // is picked up without this plugin keeping a second copy.
+  const loader = ctx.get('loader')
+  const row = loader === undefined ? undefined : loader.rowOf?.(AUTO_BIND_ROW_ID)
+  if (row !== undefined && row !== null && typeof row === 'object') {
+    const config = row.config ?? row
+    if (Array.isArray(config.rules)) return config.rules
+  }
+  return []
+}
+
   ctx.on('agent/created', async ({ agent }) => {
     try {
       await ready
@@ -1041,6 +1101,18 @@ export function apply(ctx, config = {}) {
       const spoken = events.some((event) => event.type === 'turn/start' || event.type === 'request/header')
       // A session that already spoke keeps everything it chose.
       if (spoken) return
+
+      // Auto-binding mirrors dsh-auto-bind: bind the new session to the agent
+      // its directory names. The rules live in that plugin's config row, so the
+      // page can show them without a second copy of the table.
+      if (entry.autoBind === true) {
+        try {
+          const bound = await bindWorkspaceAgent(agent, directory)
+          ctx.logger?.info?.(`[agent-switch] ${directory} → agent ${bound}`)
+        } catch (error) {
+          ctx.logger?.warn?.(`[agent-switch] auto-bind failed for ${directory}: ${error?.message ?? error}`)
+        }
+      }
 
       // The persona is a prompt section owned by THIS agent's context, so it
       // never leaks into another session and disappears with the agent.
