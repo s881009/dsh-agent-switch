@@ -210,7 +210,7 @@ const PERSONA_TEMPLATES = {
   },
   expert: {
     id: 'expert',
-    name: '专家',
+    name: '专业领域',
     hint: '角色与资历、知道什么、表达风格、不确定时怎么说。',
     total: 900,
     sections: [
@@ -223,7 +223,7 @@ const PERSONA_TEMPLATES = {
   },
   cosplay: {
     id: 'cosplay',
-    name: 'Cosplay',
+    name: '角色扮演',
     hint: '身份外形、性格关系、说话方式（可带示例）、开场处境、边界。',
     total: 2400,
     sections: [
