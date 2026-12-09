@@ -57,10 +57,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/OWNER/dsh-agent-switch.git"
+    "url": "git+https://github.com/s881009/dsh-agent-switch.git"
   },
-  "homepage": "https://github.com/OWNER/dsh-agent-switch#readme",
+  "homepage": "https://github.com/s881009/dsh-agent-switch#readme",
   "bugs": {
-    "url": "https://github.com/OWNER/dsh-agent-switch/issues"
+    "url": "https://github.com/s881009/dsh-agent-switch/issues"
   }
 }
