@@ -79,8 +79,12 @@ window.__ModuleLoader__.load({
       stateFile: '配置文件',
       mine: '自定义预设',
       mineHint: '保存后可在所有会话的预设选择器中使用。',
-      official: '内置预设',
-      officialHint: '随产品提供，不可修改或删除。',
+      official: 'DSH 内置预设',
+      officialHint: '随 DSH 提供，不可修改或删除。',
+      others: '本机其它预设',
+      othersHint: '本机 cordis.patch.yml 里声明的预设。本插件只读它：能选来用，不能改也不能删。',
+      othersEmpty: '没有其它预设。',
+      othersWhere: '在 cordis.patch.yml 里声明',
       mineEmpty: '暂无自定义预设。',
       create: '新建预设',
       edit: '编辑',
@@ -90,6 +94,8 @@ window.__ModuleLoader__.load({
       toolsUnit: '项工具',
       tagOfficial: '内置',
       tagMine: '自定义',
+      tagOthers: '本机',
+      presetDeleteHint: '这个预设由本机声明。删除后引用它的工作区会回到系统默认，删前会自动备份配置文件。',
       tagDefault: '当前默认',
       newTitle: '新建预设',
       editTitle: '编辑预设',
@@ -154,8 +160,12 @@ window.__ModuleLoader__.load({
       stateFile: 'Config file',
       mine: 'Custom presets',
       mineHint: 'Available in every session preset picker once saved.',
-      official: 'Built-in presets',
-      officialHint: 'Provided by the product; read-only.',
+      official: 'DSH built-in presets',
+      officialHint: 'Provided by DSH; read-only.',
+      others: 'Other presets on this machine',
+      othersHint: 'Declared in this machine cordis.patch.yml. Read here: pickable, not editable, not deletable.',
+      othersEmpty: 'No other presets.',
+      othersWhere: 'declared in cordis.patch.yml',
       mineEmpty: 'No custom preset yet.',
       create: 'New preset',
       edit: 'Edit',
@@ -448,7 +458,12 @@ window.__ModuleLoader__.load({
       const mine = Array.isArray(data?.myPresets) ? data.myPresets : []
       const roster = Array.isArray(data?.agentPresets) ? data.agentPresets : []
       const myIds = new Set(mine.map((preset) => preset.id))
-      const official = roster.filter((preset) => !myIds.has(preset.id))
+      /** The four presets the product ships; their display copy comes from the app. */
+      const productIds = new Set(['standard', 'ptc', 'minimal', 'cordis'])
+      const official = roster.filter((preset) => !myIds.has(preset.id) && productIds.has(preset.id))
+      /** Everything else the deployment declared: read-only for us, but the owner may
+       *  edit or remove it — it is not the product's. */
+      const others = roster.filter((preset) => !myIds.has(preset.id) && !productIds.has(preset.id))
       const permissions = Array.isArray(data?.permissionPresets) ? data.permissionPresets : []
 
       if (status === 'loading' && data === null) {
@@ -502,7 +517,18 @@ window.__ModuleLoader__.load({
         value: preset.id,
         label: `${BUILTIN[preset.id]?.name || preset.name || preset.id}${preset.broken === undefined ? '' : ' · 不可用'}`,
       }))
-      const permissionOptions = permissions.map((option) => ({ value: option.value, label: option.name || option.value }))
+      // The host publishes these ids; the Chinese labels are ours, so the menu
+      // does not read like English identifiers inside a Chinese page.
+      const PERMISSION_LABELS = {
+        'read-only': '只读 · 每次写入都要你批',
+        'workspace-write': '工作区内可写 · 工作区外要批',
+        'danger-full-access': '完全权限 · 不再审批',
+        auto: 'Auto · 由模型自己判断',
+      }
+      const permissionOptions = permissions.map((option) => ({
+        value: option.value,
+        label: PERMISSION_LABELS[option.value] ?? (option.name || option.value),
+      }))
       const personas = Array.isArray(data?.personas) ? data.personas : []
       const roleCandidates = Array.isArray(data?.roleCandidates) ? data.roleCandidates : []
       const personaOptions = personas.map((persona) => ({
@@ -640,9 +666,16 @@ window.__ModuleLoader__.load({
           h('div', { className: 'wd-banner-desc' }, description === '' ? preset.id : description),
           h('div', { className: 'wd-banner-foot' },
             h('span', { className: `wd-tag${preset.isDefault ? ' on' : ''}` },
-              preset.isDefault ? t('tagDefault') : (source === 'mine' ? t('tagMine') : t('tagOfficial'))),
+              preset.isDefault
+                ? t('tagDefault')
+                : source === 'mine' ? t('tagMine') : source === 'others' ? t('tagOthers') : t('tagOfficial')),
             preset.broken === undefined ? null : h('span', { className: 'wd-tag warn' }, t('broken')),
-            source === 'mine' ? h('span', { className: 'wd-tag' }, `${(preset.tools ?? []).length} ${t('toolsUnit')}`) : null,
+            source === 'mine'
+              ? h('span', { className: 'wd-tag' }, `${(preset.tools ?? []).length} ${t('toolsUnit')}`)
+              : null,
+            // DSH's own four are read-only. A machine-declared preset is not ours
+            // to rewrite: it lives in cordis.patch.yml, so this row shows where it
+            // comes from and lets the owner pick it for a workspace, not edit it.
             source === 'mine'
               ? h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px' } },
                   h('button', {
@@ -658,7 +691,9 @@ window.__ModuleLoader__.load({
                     onClick: () => void post({ action: 'delete-preset', id: preset.id }).then((ok) => { if (ok) setNote(t('deleted')) }),
                   }, t('remove')),
                 )
-              : null,
+              : source === 'others'
+                ? h('span', { className: 'wd-meter', style: { marginLeft: 'auto' }, title: t('othersWhere') }, t('othersWhere'))
+                : null,
           ),
         )
       }
@@ -692,6 +727,18 @@ window.__ModuleLoader__.load({
           official.length === 0
             ? h('div', { className: 'wd-empty' }, '—')
             : h('div', { className: 'wd-grid' }, official.map((preset) => banner(preset, 'official'))),
+        ),
+
+        h('section', { key: 'others', className: 'wd-card' },
+          h('div', { className: 'wd-card-head' },
+            h('div', null,
+              h('div', { className: 'wd-card-title' }, t('others')),
+              h('div', { className: 'wd-card-hint' }, t('othersHint')),
+            ),
+          ),
+          others.length === 0
+            ? h('div', { className: 'wd-empty' }, t('othersEmpty'))
+            : h('div', { className: 'wd-grid' }, others.map((preset) => banner(preset, 'others'))),
         ),
       ]
 

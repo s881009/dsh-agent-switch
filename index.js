@@ -808,7 +808,15 @@ export function apply(ctx, config = {}) {
 
     if (action === 'import-role') {
       const root = join(dshHome(), 'roles')
-      const requested = text(body.path)
+      // The client sends a role id (the pick list offers ids); a full path is
+      // still accepted for a caller that has one. Both are checked against the
+      // library root, so neither can reach outside it.
+      const requested = (() => {
+        const direct = text(body.path)
+        if (direct !== '') return direct
+        const roleId = text(body.roleId)
+        return roleId === '' ? '' : join(root, roleId, 'ROLE.md')
+      })()
       if (requested === '' || !requested.startsWith(root)) {
         return { status: 400, payload: { ok: false, error: 'path outside the role library' } }
       }
@@ -857,7 +865,13 @@ export function apply(ctx, config = {}) {
       const tools = Array.isArray(body.tools) ? body.tools.map(text).filter((key) => TOOL_KEYS.has(key)) : []
       if (tools.length === 0) return { status: 400, payload: { ok: false, error: 'pick at least one tool' } }
       if (state.presets[id] === undefined && !id.startsWith('wd-')) {
-        return { status: 400, payload: { ok: false, error: 'only hand-made presets (id starting with wd-) can be edited here' } }
+        return {
+          status: 400,
+          payload: {
+            ok: false,
+            error: `预设 "${id}" 由本机声明（不在本插件的配置里）。要改它，先在 cordis.patch.yml 里改；本插件只接管 wd- 开头的自定义预设。`,
+          },
+        }
       }
       const preset = { id, name: presetName.slice(0, 60), description: text(body.description).slice(0, 200), tools }
       state.presets = { ...state.presets, [id]: preset }
@@ -871,7 +885,15 @@ export function apply(ctx, config = {}) {
 
     if (action === 'delete-preset') {
       const id = idOf(body.id)
-      if (id === '' || state.presets[id] === undefined) return { status: 404, payload: { ok: false, error: 'unknown preset' } }
+      if (id === '' || state.presets[id] === undefined) {
+        return {
+          status: 404,
+          payload: {
+            ok: false,
+            error: `预设 "${id}" 不是本插件建的（在 cordis.patch.yml 里声明）。本插件只能删自己建的 wd- 预设。`,
+          },
+        }
+      }
       delete state.presets[id]
       for (const [key, entry] of Object.entries(state.workspaces)) {
         if (entry.agentPreset === id) state.workspaces[key] = { ...entry, agentPreset: null }
