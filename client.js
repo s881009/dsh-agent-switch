@@ -49,6 +49,7 @@ window.__ModuleLoader__.load({
       personaNew: '新建人设卡',
       personaEdit: '编辑人设卡',
       personaEmpty: '还没有人设卡。',
+      personaGroupEmpty: '这一类还没有卡。',
       personaName: '名字',
       personaNamePlaceholder: '例如：瑶光 / 编译器老教授',
       personaDeleteTitle: '删除这张人设卡？',
@@ -142,6 +143,7 @@ window.__ModuleLoader__.load({
       personaNew: 'New persona',
       personaEdit: 'Edit persona',
       personaEmpty: 'No persona yet.',
+      personaGroupEmpty: 'No card in this group yet.',
       personaName: 'Name',
       personaNamePlaceholder: 'e.g. Yaoguang / Compiler professor',
       personaDeleteTitle: 'Delete this persona?',
@@ -326,6 +328,17 @@ window.__ModuleLoader__.load({
 .wd-meter{font-size:11.5px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85))}
 .wd-meter.over{color:#e5484d}
 .wd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(252px,1fr));gap:10px}
+.wd-tree-head{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:0;background:transparent;
+  padding:2px 0;font:inherit;color:inherit;cursor:pointer}
+.wd-tree-caret{display:inline-flex;width:14px;height:14px;align-items:center;justify-content:center;
+  color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));transition:transform .14s ease}
+.wd-tree-caret svg{width:12px;height:12px}
+.wd-tree-name{font-size:13.5px;font-weight:600}
+.wd-tree-count{font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;
+  background:rgba(128,128,128,.13);color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
+.wd-tree-hint{font-size:11.5px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.wd-tree-body{margin-top:8px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
 .wd-banner{position:relative;display:flex;flex-direction:column;gap:6px;padding:13px 15px;border-radius:12px;
   border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));
   background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.03));transition:border-color .14s ease,box-shadow .14s ease;min-width:0}
@@ -407,6 +420,8 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(null)
       /** The persona card editor's draft. */
       const [personaDraft, setPersonaDraft] = useState(null)
+      /** Which template groups are expanded; the first is open by default. */
+      const [personaOpen, setPersonaOpen] = useState({})
       /** The draft the layer buttons read: one object every handler sees current. */
       const personaDraftRef = useRef(null)
 
@@ -798,7 +813,7 @@ window.__ModuleLoader__.load({
 
       const personaBanner = (persona, index) => {
         const template = templateById(persona.template)
-        const enabled = template.sections.filter((key) => persona.sections?.[key.key]?.on === true)
+        const enabled = template.sections.filter((spec) => persona.sections?.[spec.key]?.on === true)
         const firstOn = template.sections.find((spec) => persona.sections?.[spec.key]?.on === true)
           ?? template.sections[0]
         const brief = persona.sections?.[firstOn?.key]?.text ?? ''
@@ -845,6 +860,37 @@ window.__ModuleLoader__.load({
         )
       }
 
+      // One group per template, so the three names read as branches of one tree
+      // instead of three parallel tabs that looked like the same thing.
+      const personaTree = templateList.map((option) => {
+        const members = personas.filter((persona) => (persona.template ?? 'minimal') === option.id)
+        const open = personaOpen[option.id] === true
+        return h('section', { key: option.id, className: 'wd-card' },
+          h('button', {
+            type: 'button',
+            className: 'wd-tree-head',
+            'aria-expanded': open ? 'true' : 'false',
+            onClick: () => setPersonaOpen({ ...personaOpen, [option.id]: !open }),
+          },
+          h('span', { className: 'wd-tree-caret', style: { transform: open ? 'rotate(90deg)' : 'none' } },
+            h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+              h('path', { d: 'M6 3.5 10.5 8 6 12.5' })),
+          ),
+          h('span', { className: 'wd-tree-name' }, option.name),
+          h('span', { className: 'wd-tree-count' }, `${members.length}`),
+          h('span', { className: 'wd-tree-hint' }, option.hint),
+          ),
+          open
+            ? h('div', { className: 'wd-tree-body' },
+                members.length === 0
+                  ? h('div', { className: 'wd-empty' }, t('personaGroupEmpty'))
+                  : h('div', { className: 'wd-grid' },
+                      members.map((persona, index) => personaBanner(persona, index))),
+              )
+            : null,
+        )
+      })
+
       const personaTab = [
         h('section', { key: 'persona-list', className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
@@ -861,9 +907,9 @@ window.__ModuleLoader__.load({
           ),
           personas.length === 0
             ? h('div', { className: 'wd-empty' }, t('personaEmpty'))
-            : h('div', { className: 'wd-grid' }, personas.map((persona, index) => personaBanner(persona, index))),
-          h('div', { className: 'wd-foot' }, t('personaNote')),
+            : h('div', { className: 'wd-foot' }, t('personaNote')),
         ),
+        ...personaTree,
 
         h('section', { key: 'persona-import', className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
@@ -900,6 +946,11 @@ window.__ModuleLoader__.load({
               ),
         ),
       ]
+
+      // The first group starts open so the tree is not a wall of arrows.
+      if (templateList.length > 0 && personaOpen[templateList[0].id] === undefined) {
+        setPersonaOpen({ ...personaOpen, [templateList[0].id]: true })
+      }
 
       if (personaDraftRef.current !== personaDraft) personaDraftRef.current = personaDraft
 
