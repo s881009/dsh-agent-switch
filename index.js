@@ -205,6 +205,21 @@ function presetRows(tools) {
 const AUTO_BIND_ROW_ID = 'auto-bind'
 
 
+/**
+ * The three layers a card's sections belong to.
+ *
+ * L1 is the skeleton — who the character is, always on. L2 fills the character
+ * out (persona, speech, background): what makes a roleplay feel like a person.
+ * L3 is the professional side — what the character knows, how it reasons, when
+ * it says "I am not sure": what makes it useful at work. A card can mix them,
+ * which is the point: a character can be a person and an expert at once.
+ */
+const PERSONA_LAYERS = {
+  L1: { id: 'L1', name: '身份', hint: '他是谁、他的存在。最便宜，永远开。' },
+  L2: { id: 'L2', name: '丰满', hint: '性格、说话方式、背景故事——让角色像个人。' },
+  L3: { id: 'L3', name: '专精', hint: '知道什么、怎么推理、何时说不确定——让他能干活。' },
+}
+
 const PERSONA_TEMPLATES = {
   minimal: {
     id: 'minimal',
@@ -212,8 +227,8 @@ const PERSONA_TEMPLATES = {
     hint: '一句话定义他是谁、他的存在。',
     total: 200,
     sections: [
-      { key: 'brief', label: '一句话', limit: 120, on: true },
-      { key: 'tone', label: '口吻补充', limit: 80, on: false },
+      { key: 'brief', label: '一句话', limit: 120, on: true, layer: 'L1' },
+      { key: 'tone', label: '口吻补充', limit: 80, on: false, layer: 'L2' },
     ],
   },
   expert: {
@@ -222,11 +237,11 @@ const PERSONA_TEMPLATES = {
     hint: '角色与资历、知道什么、表达风格、不确定时怎么说。',
     total: 900,
     sections: [
-      { key: 'role', label: '角色与资历', limit: 300, on: true },
-      { key: 'knowledge', label: '知道什么 / 不擅长什么', limit: 300, on: false },
-      { key: 'voice', label: '表达风格', limit: 300, on: false },
-      { key: 'guardrail', label: '不确定与核实', limit: 150, on: true },
-      { key: 'lore', label: '背景与经历', limit: 1200, on: false },
+      { key: 'role', label: '角色与资历', limit: 300, on: true , layer: 'L1'},
+      { key: 'knowledge', label: '知道什么 / 不擅长什么', limit: 300, on: false , layer: 'L3'},
+      { key: 'voice', label: '表达风格', limit: 300, on: false , layer: 'L2'},
+      { key: 'guardrail', label: '不确定与核实', limit: 150, on: true , layer: 'L3'},
+      { key: 'lore', label: '背景与经历', limit: 1200, on: false , layer: 'L2'},
     ],
   },
   cosplay: {
@@ -235,12 +250,12 @@ const PERSONA_TEMPLATES = {
     hint: '身份外形、性格关系、说话方式（可带示例）、开场处境、边界。',
     total: 2400,
     sections: [
-      { key: 'identity', label: '身份与外形', limit: 800, on: true },
-      { key: 'persona', label: '性格与关系', limit: 500, on: false },
-      { key: 'speech', label: '说话方式（可含示例对话）', limit: 500, on: false },
-      { key: 'lore', label: '背景故事', limit: 1500, on: false },
-      { key: 'scene', label: '开场处境', limit: 200, on: false },
-      { key: 'bounds', label: '边界', limit: 200, on: false },
+      { key: 'identity', label: '身份与外形', limit: 800, on: true , layer: 'L1'},
+      { key: 'persona', label: '性格与关系', limit: 500, on: false , layer: 'L2'},
+      { key: 'speech', label: '说话方式（可含示例对话）', limit: 500, on: false , layer: 'L2'},
+      { key: 'lore', label: '背景故事', limit: 1500, on: false, layer: 'L2' },
+      { key: 'scene', label: '开场处境', limit: 200, on: false , layer: 'L2'},
+      { key: 'bounds', label: '边界', limit: 200, on: false , layer: 'L3'},
     ],
   },
 }
@@ -427,10 +442,37 @@ function cleanPersona(raw) {
   }
 }
 
+/** Labels for sections that exist outside any one template (mixed cards). */
+const EXTRA_SECTION_LABELS = {
+  knowledge: '知道什么 / 不擅长什么',
+  voice: '表达风格',
+  guardrail: '不确定与核实',
+  lore: '背景与经历',
+  brief: '一句话',
+  tone: '口吻补充',
+  identity: '身份与外形',
+  persona: '性格与关系',
+  speech: '说话方式（可含示例对话）',
+  scene: '开场处境',
+  bounds: '边界',
+  role: '角色与资历',
+  examples: '示例对话',
+  background: '背景',
+  extra: '未归类',
+}
+
 /** The label a section gets in the injected text, for keys the template does not declare. */
 function specLabel(template, key) {
   const spec = template.sections.find((item) => item.key === key)
-  return spec?.label ?? key
+  if (spec !== undefined) return spec.label
+  // A section this template does not declare (a mixed card carrying the other
+  // template's sections) still needs a readable label: look it up in every
+  // template, and fall back to the key only when nothing knows it.
+  for (const other of Object.values(PERSONA_TEMPLATES)) {
+    const found = other.sections.find((item) => item.key === key)
+    if (found !== undefined) return found.label
+  }
+  return EXTRA_SECTION_LABELS[key] ?? key
 }
 
 
@@ -783,8 +825,11 @@ export function apply(ctx, config = {}) {
         name: template.name,
         hint: template.hint,
         total: template.total,
-        sections: template.sections.map((spec) => ({ key: spec.key, label: spec.label, limit: spec.limit, on: spec.on })),
+        sections: template.sections.map((spec) => ({
+          key: spec.key, label: spec.label, limit: spec.limit, on: spec.on, layer: spec.layer ?? 'L1',
+        })),
       })),
+      personaLayers: Object.values(PERSONA_LAYERS),
       roleCandidates: await roleLibrary(),
       presetCatalog: TOOL_CATALOG.map((group) => ({
         group: group.group,

@@ -53,6 +53,16 @@ window.__ModuleLoader__.load({
       personaNamePlaceholder: '例如：瑶光 / 编译器老教授',
       personaDeleteTitle: '删除这张人设卡？',
       personaSourceRole: '来源 ROLE.md',
+      layerTitle: '层级',
+      layerL1: '身份',
+      layerL2: '丰满',
+      layerL3: '专精',
+      layerAll: '全开',
+      layerNone: '只留身份',
+      layerHintL1: '他是谁、他的存在。最便宜，永远开。',
+      layerHintL2: '性格、说话方式、背景故事——让角色像个人。',
+      layerHintL3: '知道什么、怎么推理、何时说不确定——让他能干活。',
+      layerMixed: '混着来：一层 + 二层 + 三层',
       personaNote: '边界、安全与下载规矩以 ROLE.md 为准，人设卡只负责风格。',
       importRole: '从角色库导入',
       importRoleHint: '只读 ROLE.md 的 id、名字和一句话介绍，正文不会整段搬进卡片。',
@@ -136,6 +146,16 @@ window.__ModuleLoader__.load({
       personaNamePlaceholder: 'e.g. Yaoguang / Compiler professor',
       personaDeleteTitle: 'Delete this persona?',
       personaSourceRole: 'from ROLE.md',
+      layerTitle: 'Layers',
+      layerL1: 'Identity',
+      layerL2: 'Depth',
+      layerL3: 'Expertise',
+      layerAll: 'All on',
+      layerNone: 'Identity only',
+      layerHintL1: 'Who the character is. Cheapest, always on.',
+      layerHintL2: 'Persona, speech, background — a person, not a profile.',
+      layerHintL3: 'What it knows, how it reasons, when it hedges.',
+      layerMixed: 'Mixed: identity + depth + expertise',
       personaNote: 'Boundaries and safety stay in ROLE.md; a persona only shapes style.',
       importRole: 'Import from the role library',
       importRoleHint: 'Reads id, name and one-liner from ROLE.md; the body is not copied.',
@@ -295,6 +315,10 @@ window.__ModuleLoader__.load({
   resize:vertical;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.26));
   background:var(--dsw-alias-bg-layer-1,#fff);color:inherit}
 .wd-textarea:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b82f6);outline-offset:1px}
+.wd-layers{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 0;
+  border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
+.wd-layers-title{font-size:11.5px;font-weight:600;margin-right:2px;
+  color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85))}
 .wd-section{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
 .wd-section:first-of-type{border-top:0;padding-top:0}
 .wd-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -918,6 +942,52 @@ window.__ModuleLoader__.load({
             'aria-label': t('personaName'),
             onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.currentTarget.value }),
           }),
+          h('div', { className: 'wd-layers' },
+            h('span', { className: 'wd-layers-title' }, t('layerTitle')),
+            ...['L1', 'L2', 'L3'].map((id) => {
+              const specs = template.sections.filter((spec) => (spec.layer ?? 'L1') === id)
+              const on = specs.filter((spec) => personaDraft.sections?.[spec.key]?.on === true)
+              return h('button', {
+                key: id,
+                type: 'button',
+                className: `wd-btn sm${on.length === specs.length && specs.length > 0 ? ' primary' : ''}`,
+                disabled: busy || specs.length === 0,
+                title: t(`layerHint${id}`),
+                onClick: () => {
+                  const all = on.length === specs.length && specs.length > 0
+                  const sections = { ...personaDraft.sections }
+                  for (const spec of specs) {
+                    sections[spec.key] = { ...(sections[spec.key] ?? { text: '' }), on: all ? false : spec.on === true || id === 'L1' }
+                  }
+                  setPersonaDraft({ ...personaDraft, sections })
+                },
+              }, `${t(`layer${id}`)}${on.length > 0 ? ` ${on.length}/${specs.length}` : ''}`)
+            }),
+            h('button', {
+              type: 'button',
+              className: 'wd-btn sm',
+              disabled: busy,
+              onClick: () => {
+                const sections = {}
+                for (const spec of template.sections) {
+                  sections[spec.key] = { ...(personaDraft.sections?.[spec.key] ?? { text: '' }), on: (spec.layer ?? 'L1') === 'L1' }
+                }
+                setPersonaDraft({ ...personaDraft, sections })
+              },
+            }, t('layerNone')),
+            h('button', {
+              type: 'button',
+              className: 'wd-btn sm',
+              disabled: busy,
+              onClick: () => {
+                const sections = {}
+                for (const spec of template.sections) {
+                  sections[spec.key] = { ...(personaDraft.sections?.[spec.key] ?? { text: '' }), on: true }
+                }
+                setPersonaDraft({ ...personaDraft, sections })
+              },
+            }, t('layerAll')),
+          ),
           template.sections.map((spec) => {
             const section = personaDraft.sections?.[spec.key] ?? { on: spec.on === true, text: '' }
             const length = section.text?.length ?? 0
