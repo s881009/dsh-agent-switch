@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Workspace defaults">
+  <rect x="6" y="8" width="52" height="14" rx="5" fill="none" stroke="currentColor" stroke-width="4"/>
+  <rect x="6" y="30" width="24" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="4"/>
+  <circle cx="46" cy="46" r="9" fill="none" stroke="currentColor" stroke-width="4"/>
+  <circle cx="46" cy="46" r="2.6" fill="currentColor"/>
+</svg>

@@ -1,0 +1,61 @@
+{
+  "name": "dsh-agent-switch",
+  "version": "0.3.0",
+  "private": false,
+  "description": "Per-workspace defaults for DeepSeek Harness: model, agent preset, permission and persona cards. 每个工作区自己的开局。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "icon": "icon.svg",
+  "engines": {
+    "dsh": ">=0.2.3-alpha.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "cordis",
+    "plugin",
+    "workspace",
+    "default-model",
+    "agent-preset",
+    "persona"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OWNER/dsh-agent-switch.git"
+  },
+  "homepage": "https://github.com/OWNER/dsh-agent-switch#readme",
+  "bugs": {
+    "url": "https://github.com/OWNER/dsh-agent-switch/issues"
+  }
+}

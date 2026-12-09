@@ -1,0 +1,1030 @@
+/**
+ * agent-switch — 每个工作区自己的开局：模型、agent 预设、人设卡。
+ *
+ * 第一步：每个工作区的默认模型 + 总开关 + 改 DSH 部署默认模型。
+ * 第二步（本版）：每个工作区的默认 agent 预设、默认权限预设，以及「手搓 agent 预设」。
+ *
+ * 为什么接在 `agent/created` 上：
+ *   会话控制器创建 Agent 时只读一个没有参数、也不知道工作区的 `agentDefaultModel`，
+ *   所以「按工作区」这件事只能在拿到 Agent 之后做。`agent/created` 的监听器在创建事务里
+ *   被 await，早于排给这个 Agent 的第一条输入：
+ *     · `agent.model.select()`             → 落在第一步请求上；
+ *     · `ctx.agentPresets.select()`        → 只允许空会话，整页预设（工具/提示段）在这里换；
+ *     · `ctx.permissionPresets.set()`      → 沙箱模式 + 审批策略，和 /permission 命令同一条写路径。
+ *
+ * 不覆盖用户的选择：日志里已经有 `model/selection` / `request/header` / `turn/start` 的会话
+ * 一律不碰——只对「还没说过话」的新会话生效。
+ *
+ * 所有状态都在插件自己的状态文件里（<DSH_HOME>/agent-switch.json），不写 DSH 存储。
+ *
+ * 2026-12-09 起：主人定的长期工作。
+ */
+import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+
+/** Cordis plugin name. */
+export const name = 'agent-switch'
+
+const DEFAULT_PREFIX = '/agent-switch'
+const STATE_VERSION = 3
+const BODY_LIMIT = 256 * 1024
+/** Ceiling for one persona card's injected text; a card is re-sent every turn. */
+
+/** `<DSH_HOME>` with the same guard the other local plugins use. */
+function dshHome() {
+  const configured = typeof process.env.DSH_HOME === 'string' ? process.env.DSH_HOME.trim() : ''
+  return configured === '' ? join(homedir(), '.dsh') : configured
+}
+
+/**
+ * Normalize a directory spelling so a Workspace row and a Session header agree.
+ * Windows compares case-insensitively; POSIX keeps case.
+ * @param {unknown} value - candidate path.
+ * @returns {string} comparison key, or '' for a non-path.
+ */
+function pathKey(value) {
+  if (typeof value !== 'string') return ''
+  let text = value.trim().replace(/\\/g, '/')
+  if (text.length === 0) return ''
+  if (text.length > 1) text = text.replace(/\/+$/, '')
+  if (text.length === 0) text = '/'
+  return process.platform === 'win32' ? text.toLowerCase() : text
+}
+
+/**
+ * Validate one model selection from the wire.
+ * @param {unknown} value - candidate selection.
+ * @returns {{ provider: string, model: string, reasoningEffort?: string } | null} a detached selection, or null.
+ */
+function cleanSelection(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const provider = typeof value.provider === 'string' ? value.provider.trim() : ''
+  const model = typeof value.model === 'string' ? value.model.trim() : ''
+  if (provider === '' || model === '') return null
+  const effort = typeof value.reasoningEffort === 'string' ? value.reasoningEffort.trim() : ''
+  return effort === '' ? { provider, model } : { provider, model, reasoningEffort: effort }
+}
+
+/** @param {unknown} value @returns {string} a trimmed string, or ''. */
+function text(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** @param {unknown} value @returns {string} a safe preset/workspace key. */
+function idOf(value) {
+  return text(value).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+}
+
+// ── 手搓 agent 预设的零件目录 ────────────────────────────────────────────────
+// 每一项 = 一个可以勾选的「工具包」，展开成预设里的若干行插件。
+// 只写本部署里确实存在、且不依赖别的预设才能活的包；固定三项（人设/指令/时间）不进目录。
+
+/** Rows every hand-made preset starts with. */
+const BASE_ROWS = [
+  { name: '@deepseek-ai/dsh-persona', config: { prefix: 'You are a coding agent powered by the {{model}} model.' } },
+  { name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
+  { name: '@deepseek-ai/dsh-time-context' },
+]
+
+/** Shell row: only the platform's own executor is enabled. */
+function shellRows() {
+  return process.platform === 'win32'
+    ? [{ name: '@deepseek-ai/dsh-tool-pwsh' }, { name: '@deepseek-ai/dsh-tool-bash', disabled: true }]
+    : [{ name: '@deepseek-ai/dsh-tool-bash' }, { name: '@deepseek-ai/dsh-tool-pwsh', disabled: true }]
+}
+
+/** Compaction group: keep the standard preset's proven shape, no provider pinning. */
+const COMPACTION_ROWS = [{
+  name: 'cordis:group',
+  group: true,
+  isolate: { compaction: true, toolResultPruner: true },
+  config: [
+    { name: '@deepseek-ai/dsh-compaction-basic' },
+    { name: '@deepseek-ai/dsh-command-compact' },
+    { name: '@deepseek-ai/dsh-compaction-tool-result-pruner', config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 } },
+  ],
+}]
+
+/** Subagent delegation group. */
+const DELEGATION_ROWS = [{
+  name: 'cordis:group',
+  group: true,
+  isolate: { workflowEngine: true },
+  config: [
+    { name: '@deepseek-ai/dsh-tool-subagent-control', config: { interrupt: false } },
+    { name: '@deepseek-ai/dsh-tool-subagent', config: { provider: 'spawn', toolName: 'subagent', modelSelection: true, modelDiscovery: false } },
+  ],
+}]
+
+/**
+ * The catalogue the settings page renders, grouped for reading.
+ * `rows` is built lazily so platform-dependent rows resolve on this machine.
+ */
+const TOOL_CATALOG = [
+  {
+    group: '文件与命令',
+    items: [
+      { key: 'fs', label: '文件读写 / 编辑', rows: () => [{ name: '@deepseek-ai/dsh-tool-fs' }] },
+      { key: 'fs-search', label: '文件搜索', rows: () => [{ name: '@deepseek-ai/dsh-tool-fs-search' }] },
+      { key: 'shell', label: 'Shell 命令（按平台自动选 bash/pwsh）', rows: shellRows },
+    ],
+  },
+  {
+    group: '会话与交付',
+    items: [
+      { key: 'jobs', label: '后台任务', rows: () => [{ name: '@deepseek-ai/dsh-tool-jobs' }] },
+      { key: 'schedule', label: '定时任务', rows: () => [{ name: '@deepseek-ai/dsh-tool-schedule' }] },
+      { key: 'goal', label: '/goal 目标模式', rows: () => [{ name: '@deepseek-ai/dsh-command-goal' }] },
+      { key: 'present', label: '交付文件卡片', rows: () => [{ name: '@deepseek-ai/dsh-tool-present' }] },
+      { key: 'ask-user', label: '向你提问', rows: () => [{ name: '@deepseek-ai/dsh-tool-ask-user' }] },
+    ],
+  },
+  {
+    group: '联网与文档',
+    items: [
+      { key: 'web', label: '网页搜索 / 抓取', rows: () => [{ name: '@deepseek-ai/dsh-tool-web', config: { fetch: true } }] },
+      { key: 'document', label: '文档读写（Office / PDF）', rows: () => [{ name: '@deepseek-ai/dsh-tool-document' }] },
+    ],
+  },
+  {
+    group: '技能与上下文',
+    items: [
+      {
+        key: 'skill',
+        label: '技能目录 + skill 工具',
+        rows: () => [
+          { name: '@deepseek-ai/dsh-skill-filesystem' },
+          { name: '@deepseek-ai/dsh-tool-skill' },
+        ],
+      },
+      { key: 'compaction', label: '上下文压缩（建议开）', rows: () => COMPACTION_ROWS },
+    ],
+  },
+  {
+    group: '委派',
+    items: [
+      { key: 'subagent', label: '子代理委派', rows: () => DELEGATION_ROWS },
+    ],
+  },
+]
+
+/** Every known tool key. */
+const TOOL_KEYS = new Set(TOOL_CATALOG.flatMap((group) => group.items.map((item) => item.key)))
+
+/**
+ * Expand a stored tool key list into the preset's plugin rows.
+ * @param {unknown} tools - stored keys.
+ * @returns {object[]} Cordis entry rows.
+ */
+function presetRows(tools) {
+  const wanted = new Set(Array.isArray(tools) ? tools.filter((key) => TOOL_KEYS.has(key)) : [])
+  const rows = [...BASE_ROWS]
+  for (const group of TOOL_CATALOG) {
+    for (const item of group.items) {
+      if (!wanted.has(item.key)) continue
+      rows.push(...item.rows())
+    }
+  }
+  return rows
+}
+
+// ── 人设卡 ──────────────────────────────────────────────────────────────────
+/** Section keys, in the order they are rendered into the prompt. */
+/**
+ * Built-in persona templates. A template owns the section list,每段的字数上限 and
+ * which sections start enabled; a card only fills them. Researched in
+ * docs/prompt-research.md: style is what a persona buys, so no template ever
+ * carries tool discipline or safety rules.
+ */
+const PERSONA_TEMPLATES = {
+  minimal: {
+    id: 'minimal',
+    name: '极简',
+    hint: '一句话定义，默认形态。',
+    total: 200,
+    sections: [
+      { key: 'brief', label: '一句话', limit: 120, on: true },
+      { key: 'tone', label: '口吻补充', limit: 80, on: false },
+    ],
+  },
+  expert: {
+    id: 'expert',
+    name: '专家',
+    hint: '角色与资历、知道什么、表达风格、不确定时怎么说。',
+    total: 900,
+    sections: [
+      { key: 'role', label: '角色与资历', limit: 300, on: true },
+      { key: 'knowledge', label: '知道什么 / 不擅长什么', limit: 300, on: false },
+      { key: 'voice', label: '表达风格', limit: 300, on: false },
+      { key: 'guardrail', label: '不确定与核实', limit: 150, on: true },
+      { key: 'lore', label: '背景与经历', limit: 1200, on: false },
+    ],
+  },
+  cosplay: {
+    id: 'cosplay',
+    name: 'Cosplay',
+    hint: '身份外形、性格关系、说话方式（可带示例）、开场处境、边界。',
+    total: 2400,
+    sections: [
+      { key: 'identity', label: '身份与外形', limit: 800, on: true },
+      { key: 'persona', label: '性格与关系', limit: 500, on: false },
+      { key: 'speech', label: '说话方式（可含示例对话）', limit: 500, on: false },
+      { key: 'lore', label: '背景故事', limit: 1500, on: false },
+      { key: 'scene', label: '开场处境', limit: 200, on: false },
+      { key: 'bounds', label: '边界', limit: 200, on: false },
+    ],
+  },
+}
+
+/** Absolute ceiling for one card: above this it is refused, not merely warned. */
+const PERSONA_HARD_LIMIT = 3000
+/** Ceiling for the sections that are actually on: only those are sent every turn. */
+const PERSONA_ALWAYS_LIMIT = 1500
+
+/** Resolve a template by id, falling back to 极简. */
+function templateOf(id) {
+  return PERSONA_TEMPLATES[id] ?? PERSONA_TEMPLATES.minimal
+}
+/** Chinese labels used inside the injected block. */
+const PERSONA_LABELS = { background: '背景', behavior: '行为', appearance: '外貌' }
+
+/**
+ * Read the three front-matter fields this plugin understands.
+ * The body is deliberately not parsed: role libraries in this house have
+ * housekeeping rules in `##` sections that must never become a persona card.
+ * @param {string} source - file body.
+ * @returns {{ id?: string, name?: string, description?: string }} the fields present.
+ */
+function parseRoleFrontMatter(source) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)
+  if (match === null) return {}
+  const out = {}
+  for (const line of match[1].split(/\r?\n/)) {
+    const at = line.indexOf(':')
+    if (at <= 0) continue
+    const key = line.slice(0, at).trim()
+    if (key !== 'id' && key !== 'name' && key !== 'description') continue
+    let value = line.slice(at + 1).trim()
+    if (value.startsWith('"') && value.endsWith('"') && value.length > 2) value = value.slice(1, -1)
+    if (value !== '') out[key] = value
+  }
+  return out
+}
+
+/** @param {string} source @returns {string} the first prose line under the title. */
+function firstProseLine(source) {
+  const body = source.replace(/^---[\s\S]*?---/, '')
+  for (const line of body.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed === '' || trimmed.startsWith('#')) continue
+    return trimmed.slice(0, 80)
+  }
+  return ''
+}
+
+/** One stored persona card, recovered defensively. */
+function cleanPersona(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = idOf(raw.id)
+  if (id === '') return null
+  const template = templateOf(text(raw.template))
+  const sections = {}
+  const stored = raw.sections !== null && typeof raw.sections === 'object' ? raw.sections : {}
+  for (const spec of template.sections) {
+    const section = stored[spec.key]
+    if (section === null || typeof section !== 'object') continue
+    const body = text(section.text).slice(0, 4000)
+    if (body === '') continue
+    sections[spec.key] = { on: section.on === true, text: body }
+  }
+  const roleMd = text(raw.roleMd)
+  return {
+    id,
+    name: text(raw.name).slice(0, 60) || id,
+    description: text(raw.description).slice(0, 200),
+    template: template.id,
+    sections,
+    roleMd: roleMd === '' ? null : roleMd,
+  }
+}
+
+/**
+ * Render the persona block a session sees. Only enabled, non-empty sections
+ * are included, so the default card costs one short line.
+ * @param {object | undefined} persona - the card.
+ * @returns {string} the prompt text, or '' when nothing is enabled.
+ */
+function personaText(persona) {
+  if (persona === undefined) return ''
+  const lines = []
+  const template = templateOf(persona.template)
+  for (const spec of template.sections) {
+    const key = spec.key
+    const section = persona.sections?.[key]
+    if (section === undefined || section.on !== true) continue
+    const body = text(section.text)
+    if (body === '') continue
+    if (key === 'brief') lines.push(`角色：${persona.name}。${body}`)
+    else lines.push(`${spec.label}：${body}`)
+  }
+  return lines.join('\n')
+}
+
+/** One stored custom preset, recovered defensively. */
+function cleanPreset(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = idOf(raw.id)
+  if (id === '') return null
+  const presetName = text(raw.name)
+  if (presetName === '') return null
+  const tools = Array.isArray(raw.tools) ? [...new Set(raw.tools.map(text).filter((key) => TOOL_KEYS.has(key)))] : []
+  return { id, name: presetName.slice(0, 60), description: text(raw.description).slice(0, 200), tools }
+}
+
+/** A stored state document with every field recovered defensively. */
+function cleanState(raw) {
+  const source = raw !== null && typeof raw === 'object' ? raw : {}
+  const workspaces = {}
+  const stored = source.workspaces !== null && typeof source.workspaces === 'object' ? source.workspaces : {}
+  for (const [path, entry] of Object.entries(stored)) {
+    const key = pathKey(path)
+    if (key === '' || entry === null || typeof entry !== 'object') continue
+    // Version 1 stored the selection itself; version 2 nests it under `model`.
+    const model = cleanSelection(entry.model ?? entry)
+    const agentPreset = text(entry.agentPreset ?? entry.preset)
+    const permissionPreset = text(entry.permissionPreset)
+    const persona = idOf(entry.persona)
+    if (model === null && agentPreset === '' && permissionPreset === '' && persona === '') continue
+    workspaces[key] = {
+      model,
+      agentPreset: agentPreset === '' ? null : agentPreset,
+      permissionPreset: permissionPreset === '' ? null : permissionPreset,
+      persona: persona === '' ? null : persona,
+    }
+  }
+  const presets = {}
+  const storedPresets = source.presets !== null && typeof source.presets === 'object' ? source.presets : {}
+  for (const raw2 of Object.values(storedPresets)) {
+    const preset = cleanPreset(raw2)
+    if (preset !== null && presets[preset.id] === undefined) presets[preset.id] = preset
+  }
+  const personas = {}
+  const storedPersonas = source.personas !== null && typeof source.personas === 'object' ? source.personas : {}
+  for (const raw3 of Object.values(storedPersonas)) {
+    const persona = cleanPersona(raw3)
+    if (persona !== null && personas[persona.id] === undefined) personas[persona.id] = persona
+  }
+  return {
+    version: STATE_VERSION,
+    enabled: source.enabled !== false,
+    workspaces,
+    presets,
+    personas,
+  }
+}
+
+/**
+ * Serialize the state document exactly as it is written to disk.
+ * @param {object} state - in-memory state.
+ * @returns {object} the durable form.
+ */
+function serializeState(state) {
+  return {
+    version: STATE_VERSION,
+    enabled: state.enabled !== false,
+    workspaces: { ...state.workspaces },
+    presets: { ...state.presets },
+    personas: { ...state.personas },
+  }
+}
+
+/**
+ * Read one JSON request body, bounded.
+ * @param {import('node:http').IncomingMessage} req - the request.
+ * @returns {Promise<unknown>} the parsed body.
+ */
+async function readJsonBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > BODY_LIMIT) throw new Error('request body too large')
+    chunks.push(chunk)
+  }
+  const body = Buffer.concat(chunks).toString('utf8').trim()
+  return body === '' ? {} : JSON.parse(body)
+}
+
+/**
+ * Send one JSON answer.
+ * @param {import('node:http').ServerResponse} res - the response.
+ * @param {number} code - HTTP status.
+ * @param {unknown} payload - JSON body.
+ */
+function sendJson(res, code, payload) {
+  const body = JSON.stringify(payload)
+  res.writeHead(code, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(body),
+  })
+  res.end(body)
+}
+
+/**
+ * Mount the per-workspace defaults seam.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - host context.
+ * @param {{ routePrefix?: string, stateFile?: string }} [config] - row configuration.
+ */
+export function apply(ctx, config = {}) {
+  const configuredPrefix = typeof config.routePrefix === 'string' && config.routePrefix.trim() !== ''
+    ? config.routePrefix.trim()
+    : DEFAULT_PREFIX
+  const prefix = `/${configuredPrefix.replace(/^\/+|\/+$/g, '')}`
+  const stateFile = typeof config.stateFile === 'string' && config.stateFile.trim() !== ''
+    ? config.stateFile.trim()
+    : join(dshHome(), 'agent-switch.json')
+
+  /** @type {{ version: number, enabled: boolean, workspaces: Record<string, { model: object|null, agentPreset: string|null, permissionPreset: string|null }>, presets: Record<string, { id: string, name: string, description: string, tools: string[] }> }} */
+  let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, personas: {} }
+  let saving = Promise.resolve()
+
+  const ready = (async () => {
+    try {
+      const raw = await readFile(stateFile, 'utf8')
+      state = cleanState(JSON.parse(raw))
+      ctx.logger?.info?.(
+        `[agent-switch] loaded ${stateFile} (${Object.keys(state.workspaces).length} workspace(s), `
+        + `${Object.keys(state.presets).length} preset(s), enabled=${state.enabled})`,
+      )
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        ctx.logger?.warn?.(`[agent-switch] could not read ${stateFile}: ${error?.message ?? error}`)
+      }
+    }
+  })()
+
+  /** Durably replace the state document. */
+  async function persist() {
+    const snapshot = serializeState(state)
+    saving = saving.then(async () => {
+      await mkdir(dirname(stateFile), { recursive: true })
+      const temporary = `${stateFile}.${process.pid}.tmp`
+      await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8')
+      await rename(temporary, stateFile)
+    })
+    await saving
+  }
+
+  /**
+   * Find the stored entry for a directory, trying its canonical spelling too.
+   * @param {string} directory - a Session header cwd.
+   * @returns {Promise<object | null>} the stored entry.
+   */
+  async function lookup(directory) {
+    const direct = state.workspaces[pathKey(directory)]
+    if (direct !== undefined) return direct
+    let canonical = ''
+    try {
+      canonical = await realpath(directory)
+    } catch {
+      return null
+    }
+    return state.workspaces[pathKey(canonical)] ?? null
+  }
+
+  /** @returns {Array<{ path: string, title: string }>} the registered Workspaces. */
+  function workspaceRows() {
+    // The registry stores the canonical directory; `list()` is synchronous.
+    const registry = ctx.get('workspaceRegistry')
+    if (registry === undefined) return []
+    try {
+      return registry.list().map((workspace) => ({ path: String(workspace.path), title: String(workspace.title) }))
+    } catch (error) {
+      ctx.logger?.warn?.(`[agent-switch] workspace list failed: ${error?.message ?? error}`)
+      return []
+    }
+  }
+
+  // ── Hand-made presets: register with the preset registry ──────────────────
+  /** @type {Map<string, () => Promise<void>>} preset id → disposer. */
+  const registered = new Map()
+  /** @type {Map<string, () => void>} session id → persona section disposer. */
+  const personaDisposers = new Map()
+
+  /**
+   * Register one stored preset with the registry.
+   * @param {{ id: string, name: string, description: string, tools: string[] }} preset - stored preset.
+   * @returns {Promise<string | undefined>} an activation diagnostic, if it failed.
+   */
+  async function registerPreset(preset) {
+    const registry = ctx.get('agentPresets')
+    if (registry === undefined) return 'agent preset registry unavailable'
+    const previous = registered.get(preset.id)
+    if (previous !== undefined) {
+      registered.delete(preset.id)
+      try { await previous() } catch { /* already gone */ }
+    }
+    try {
+      const dispose = await registry.register({
+        id: preset.id,
+        name: preset.name,
+        description: preset.description === '' ? undefined : preset.description,
+        plugins: presetRows(preset.tools),
+      })
+      registered.set(preset.id, dispose)
+      return undefined
+    } catch (error) {
+      const reason = String(error?.message ?? error)
+      ctx.logger?.warn?.(`[agent-switch] preset ${preset.id} could not be registered: ${reason}`)
+      return reason
+    }
+  }
+
+  /** Register every stored preset (idempotent). */
+  async function registerAll() {
+    await ready
+    for (const preset of Object.values(state.presets)) await registerPreset(preset)
+  }
+
+  /** @returns {Promise<Array<{ id: string, name?: string, description?: string, broken?: string }>>} the roster. */
+  async function presetRowsOfRoster() {
+    const registry = ctx.get('agentPresets')
+    if (registry === undefined) return []
+    try {
+      return await registry.list()
+    } catch (error) {
+      ctx.logger?.warn?.(`[agent-switch] preset roster failed: ${error?.message ?? error}`)
+      return []
+    }
+  }
+
+  /** @returns {{ options: Array<{ value: string, name: string, description?: string }>, defaultPreset?: string }} the permission catalogue. */
+  function permissionCatalog() {
+    const service = ctx.get('permissionPresets')
+    if (service === undefined) return { options: [] }
+    try {
+      const catalog = service.catalog()
+      return { options: Array.isArray(catalog?.options) ? catalog.options : [], defaultPreset: catalog?.defaultPreset }
+    } catch (error) {
+      ctx.logger?.warn?.(`[agent-switch] permission catalogue failed: ${error?.message ?? error}`)
+      return { options: [] }
+    }
+  }
+
+  /** @returns {Promise<Array<{ id: string, name: string, description: string, path: string }>>} ROLE.md cards on disk. */
+  async function roleLibrary() {
+    const root = join(dshHome(), 'roles')
+    let entries = []
+    try {
+      entries = await readdir(root, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    const out = []
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const file = join(root, entry.name, 'ROLE.md')
+      try {
+        const source = await readFile(file, 'utf8')
+        const meta = parseRoleFrontMatter(source)
+        out.push({
+          id: idOf(meta.id ?? '') || idOf(entry.name),
+          name: text(meta.name) || entry.name,
+          description: text(meta.description) || firstProseLine(source),
+          path: file,
+        })
+      } catch {
+        /* this directory carries no ROLE.md */
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /** @returns {unknown} the payload the settings page reads. */
+  async function snapshot() {
+    const rows = workspaceRows()
+    const seen = new Set()
+    const workspaces = rows.map((workspace) => {
+      const key = pathKey(workspace.path)
+      seen.add(key)
+      const entry = state.workspaces[key]
+      return {
+        path: workspace.path,
+        title: workspace.title,
+        settings: entry?.model ?? null,
+        agentPreset: entry?.agentPreset ?? null,
+        permissionPreset: entry?.permissionPreset ?? null,
+        persona: entry?.persona ?? null,
+      }
+    })
+    // A stored directory that is no longer registered still shows, so its
+    // setting can be cleared instead of lingering invisibly.
+    for (const [key, entry] of Object.entries(state.workspaces)) {
+      if (seen.has(key)) continue
+      workspaces.push({
+        path: key,
+        title: '',
+        settings: entry.model ?? null,
+        agentPreset: entry.agentPreset ?? null,
+        permissionPreset: entry.permissionPreset ?? null,
+        persona: entry.persona ?? null,
+      })
+    }
+    let deploymentDefault = null
+    try {
+      deploymentDefault = cleanSelection(ctx.get('agentDefaultModel')?.currentSelection())
+    } catch {
+      deploymentDefault = null
+    }
+    const permissions = permissionCatalog()
+    return {
+      ok: true,
+      enabled: state.enabled,
+      workspaces,
+      deploymentDefault,
+      agentPresets: await presetRowsOfRoster(),
+      permissionPresets: permissions.options,
+      permissionDefault: permissions.defaultPreset ?? null,
+      myPresets: Object.values(state.presets),
+      personas: Object.values(state.personas),
+      personaTemplates: Object.values(PERSONA_TEMPLATES).map((template) => ({
+        id: template.id,
+        name: template.name,
+        hint: template.hint,
+        total: template.total,
+        sections: template.sections.map((spec) => ({ key: spec.key, label: spec.label, limit: spec.limit, on: spec.on })),
+      })),
+      roleCandidates: await roleLibrary(),
+      presetCatalog: TOOL_CATALOG.map((group) => ({
+        group: group.group,
+        items: group.items.map((item) => ({ key: item.key, label: item.label })),
+      })),
+      stateFile,
+    }
+  }
+
+  /**
+   * Apply one settings-page action.
+   * @param {unknown} body - parsed request body.
+   * @returns {Promise<{ status: number, payload: unknown }>} the answer.
+   */
+  async function dispatch(body) {
+    const action = body !== null && typeof body === 'object' ? String(body.action ?? '') : ''
+
+    /** Read (or create) the entry for one directory. */
+    const entryFor = (path) => {
+      const key = pathKey(path)
+      if (key === '') return null
+      const entry = state.workspaces[key] ?? { model: null, agentPreset: null, permissionPreset: null, persona: null }
+      return { key, entry }
+    }
+
+    /** Write back one entry, dropping it when nothing is configured. */
+    const saveEntry = async (key, entry) => {
+      const empty = entry.model === null && entry.agentPreset === null && entry.permissionPreset === null && entry.persona === null
+      if (empty) delete state.workspaces[key]
+      else state.workspaces = { ...state.workspaces, [key]: entry }
+      await persist()
+    }
+
+    if (action === 'set-enabled') {
+      state = { ...state, enabled: body.enabled !== false }
+      await persist()
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'set-workspace') {
+      const target = entryFor(body.path)
+      if (target === null) return { status: 400, payload: { ok: false, error: 'missing workspace path' } }
+      if (body.settings === null || body.settings === undefined) {
+        target.entry.model = null
+      } else {
+        const selection = cleanSelection(body.settings)
+        if (selection === null) return { status: 400, payload: { ok: false, error: 'invalid model selection' } }
+        target.entry.model = selection
+      }
+      await saveEntry(target.key, target.entry)
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'set-workspace-preset' || action === 'set-workspace-permission'
+      || action === 'set-workspace-persona') {
+      const target = entryFor(body.path)
+      if (target === null) return { status: 400, payload: { ok: false, error: 'missing workspace path' } }
+      const value = text(body.preset ?? body.persona)
+      if (action === 'set-workspace-preset') target.entry.agentPreset = value === '' ? null : value
+      else if (action === 'set-workspace-permission') target.entry.permissionPreset = value === '' ? null : value
+      else target.entry.persona = idOf(value) === '' ? null : idOf(value)
+      await saveEntry(target.key, target.entry)
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'save-persona') {
+      const personaName = text(body.name)
+      if (personaName === '') return { status: 400, payload: { ok: false, error: 'persona name required' } }
+      const requested = idOf(body.id)
+      const id = requested === '' ? `wp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}` : requested
+      const template = templateOf(text(body.template))
+      const incoming = body.sections !== null && typeof body.sections === 'object' ? body.sections : {}
+      const sections = {}
+      const overs = []
+      let total = 0
+      for (const spec of template.sections) {
+        const section = incoming[spec.key]
+        const bodyText = text(section?.text).slice(0, 4000)
+        if (bodyText === '') continue
+        if (bodyText.length > spec.limit) {
+          overs.push(`${spec.label} ${bodyText.length}/${spec.limit}`)
+        }
+        total += bodyText.length
+        sections[spec.key] = { on: section?.on === true, text: bodyText }
+      }
+      // A card is re-sent every turn, so past a point it is a cost problem, not
+      // a style problem: warn between the guide and the ceiling, refuse above it.
+      const alwaysTotal = Object.values(sections)
+        .filter((section) => section.on === true)
+        .reduce((sum, section) => sum + section.text.length, 0)
+      if (alwaysTotal > PERSONA_ALWAYS_LIMIT) {
+        return {
+          status: 400,
+          payload: {
+            ok: false,
+            error: `打开的段合计 ${alwaysTotal} 字，超过常驻上限 ${PERSONA_ALWAYS_LIMIT}；关掉几段，或把它们留在背景里按需读`,
+          },
+        }
+      }
+      if (total > PERSONA_HARD_LIMIT) {
+        return {
+          status: 400,
+          payload: { ok: false, error: `persona text is ${total} characters; the ceiling is ${PERSONA_HARD_LIMIT}` },
+        }
+      }
+      const notes = []
+      if (overs.length > 0) notes.push(`有段超出建议长度：${overs.join('、')}（照存，不截断）`)
+      if (total > template.total) {
+        notes.push(`共 ${total} 字，超过本模板建议的 ${template.total} 字，每轮大约多花 ${Math.round(total / 2)} token；长背景建议按需读取`)
+      }
+      const over = notes.length === 0 ? undefined : notes.join('；')
+      const persona = {
+        id,
+        name: personaName.slice(0, 60),
+        description: text(body.description).slice(0, 200),
+        template: template.id,
+        sections,
+        roleMd: text(body.roleMd) === '' ? null : text(body.roleMd),
+      }
+      state.personas = { ...state.personas, [id]: persona }
+      await persist()
+      const answer = await snapshot()
+      return { status: 200, payload: over === undefined ? answer : { ...answer, warning: over } }
+    }
+
+    if (action === 'delete-persona') {
+      const id = idOf(body.id)
+      if (id === '' || state.personas[id] === undefined) {
+        return { status: 404, payload: { ok: false, error: 'unknown persona' } }
+      }
+      // Deleting a card also drops its workspace bindings, so keep a copy of the
+      // document that still holds them.
+      const affected = Object.entries(state.workspaces)
+        .filter(([, entry]) => entry.persona === id)
+        .map(([path]) => path)
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      try {
+        await mkdir(dirname(stateFile), { recursive: true })
+        await writeFile(`${stateFile}.bak-${stamp}`, `${JSON.stringify(serializeState(state), null, 2)}\n`, 'utf8')
+      } catch (error) {
+        ctx.logger?.warn?.(`[agent-switch] could not back the state up: ${error?.message ?? error}`)
+      }
+      delete state.personas[id]
+      for (const [key, entry] of Object.entries(state.workspaces)) {
+        if (entry.persona === id) state.workspaces[key] = { ...entry, persona: null }
+      }
+      await persist()
+      return { status: 200, payload: { ...(await snapshot()), affected } }
+    }
+
+    if (action === 'import-role') {
+      const root = join(dshHome(), 'roles')
+      const requested = text(body.path)
+      if (requested === '' || !requested.startsWith(root)) {
+        return { status: 400, payload: { ok: false, error: 'path outside the role library' } }
+      }
+      let source
+      try {
+        source = await readFile(requested, 'utf8')
+      } catch (error) {
+        return { status: 404, payload: { ok: false, error: `cannot read ${requested}: ${error?.message ?? error}` } }
+      }
+      const meta = parseRoleFrontMatter(source)
+      const folder = requested.slice(root.length + 1).split(/[\\/]/)[0]
+      const personaId = idOf(meta.id ?? '') || idOf(folder)
+      const description = text(meta.description) || firstProseLine(source)
+      const persona = {
+        id: personaId,
+        name: text(meta.name) || folder,
+        description: description.slice(0, 200),
+        // Only the one-line identity comes across: the rest of ROLE.md is the
+        // role plugin's business (house rules live in its `##` sections).
+        sections: description === '' ? {} : { brief: { on: true, text: description } },
+        roleMd: requested,
+      }
+      state.personas = { ...state.personas, [personaId]: persona }
+      await persist()
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'set-deployment-default') {
+      const selection = cleanSelection(body.settings)
+      if (selection === null) return { status: 400, payload: { ok: false, error: 'invalid model selection' } }
+      const defaults = ctx.get('agentDefaultModel')
+      if (defaults === undefined) return { status: 503, payload: { ok: false, error: 'agent default model service unavailable' } }
+      try {
+        await defaults.saveSelection(selection)
+      } catch (error) {
+        return { status: 500, payload: { ok: false, error: `could not save the deployment default: ${error?.message ?? error}` } }
+      }
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'save-preset') {
+      const presetName = text(body.name)
+      if (presetName === '') return { status: 400, payload: { ok: false, error: 'preset name required' } }
+      const requested = idOf(body.id)
+      const id = requested === '' ? `wd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}` : requested
+      const tools = Array.isArray(body.tools) ? body.tools.map(text).filter((key) => TOOL_KEYS.has(key)) : []
+      if (tools.length === 0) return { status: 400, payload: { ok: false, error: 'pick at least one tool' } }
+      if (state.presets[id] === undefined && !id.startsWith('wd-')) {
+        return { status: 400, payload: { ok: false, error: 'only hand-made presets (id starting with wd-) can be edited here' } }
+      }
+      const preset = { id, name: presetName.slice(0, 60), description: text(body.description).slice(0, 200), tools }
+      state.presets = { ...state.presets, [id]: preset }
+      await persist()
+      const failure = await registerPreset(preset)
+      if (failure !== undefined) {
+        return { status: 500, payload: { ok: false, error: `preset saved but did not activate: ${failure}` } }
+      }
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'delete-preset') {
+      const id = idOf(body.id)
+      if (id === '' || state.presets[id] === undefined) return { status: 404, payload: { ok: false, error: 'unknown preset' } }
+      delete state.presets[id]
+      for (const [key, entry] of Object.entries(state.workspaces)) {
+        if (entry.agentPreset === id) state.workspaces[key] = { ...entry, agentPreset: null }
+      }
+      await persist()
+      const dispose = registered.get(id)
+      if (dispose !== undefined) {
+        registered.delete(id)
+        try { await dispose() } catch { /* already gone */ }
+      }
+      return { status: 200, payload: await snapshot() }
+    }
+
+    return { status: 400, payload: { ok: false, error: `unknown action "${action}"` } }
+  }
+
+  // ── The new-session seam ──────────────────────────────────────────────────
+  // One root agent, one directory. A throwing listener would roll back the
+  // whole creation transaction, so this is total.
+  ctx.on('agent/created', async ({ agent }) => {
+    try {
+      await ready
+      if (!state.enabled) return
+      if (typeof agent?.depth === 'number' && agent.depth > 0) return
+      const directory = agent?.session?.header?.cwd
+      if (typeof directory !== 'string' || directory === '') return
+      const entry = await lookup(directory)
+      if (entry === null) return
+      const events = agent.session.surface?.events ?? []
+      const spoken = events.some((event) => event.type === 'turn/start' || event.type === 'request/header')
+      // A session that already spoke keeps everything it chose.
+      if (spoken) return
+
+      // The persona is a prompt section owned by THIS agent's context, so it
+      // never leaks into another session and disappears with the agent.
+      if (entry.persona !== null) {
+        const persona = state.personas[entry.persona]
+        if (persona !== undefined && personaText(persona) !== '') {
+          try {
+            const dispose = agent.ctx.effect(
+              () => agent.ctx.systemPrompt.section({
+                name: 'agent-switch:persona',
+                // Right after the deployment persona prefix, before runtime context.
+                order: 6,
+                text: () => personaText(state.personas[entry.persona]),
+              }),
+              'agent-switch.persona',
+            )
+            personaDisposers.set(agent.session.id, dispose)
+            ctx.logger?.info?.(`[agent-switch] ${directory} → persona ${entry.persona}`)
+          } catch (error) {
+            ctx.logger?.warn?.(`[agent-switch] persona ${entry.persona} was not applied: ${error?.message ?? error}`)
+          }
+        }
+      }
+
+      if (entry.agentPreset !== null) {
+        const registry = ctx.get('agentPresets')
+        if (registry !== undefined) {
+          try {
+            await registry.select(agent, entry.agentPreset)
+            ctx.logger?.info?.(`[agent-switch] ${directory} → preset ${entry.agentPreset}`)
+          } catch (error) {
+            ctx.logger?.warn?.(`[agent-switch] preset ${entry.agentPreset} was not applied: ${error?.message ?? error}`)
+          }
+        }
+      }
+
+      if (entry.permissionPreset !== null) {
+        const permissions = ctx.get('permissionPresets')
+        if (permissions !== undefined) {
+          try {
+            permissions.set(agent.session, entry.permissionPreset)
+            ctx.logger?.info?.(`[agent-switch] ${directory} → permission ${entry.permissionPreset}`)
+          } catch (error) {
+            ctx.logger?.warn?.(`[agent-switch] permission ${entry.permissionPreset} was not applied: ${error?.message ?? error}`)
+          }
+        }
+      }
+
+      if (entry.model !== null) {
+        if (events.some((event) => event.type === 'model/selection' || event.type === 'request/header')) return
+        await agent.model.select(entry.model)
+        ctx.logger?.info?.(`[agent-switch] ${directory} → ${entry.model.provider}/${entry.model.model}`)
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`[agent-switch] could not apply workspace defaults: ${error?.message ?? error}`)
+    }
+  }, { global: true })
+
+  ctx.on('agent/disposed', ({ agent }) => {
+    const id = agent?.session?.id
+    const dispose = id === undefined ? undefined : personaDisposers.get(id)
+    if (dispose === undefined) return
+    personaDisposers.delete(id)
+    try {
+      dispose()
+    } catch {
+      /* the agent context is already gone */
+    }
+  }, { global: true })
+
+  // Register the hand-made presets as soon as the registry exists.
+  ctx.inject(['agentPresets'], () => {
+    void registerAll().catch((error) => {
+      ctx.logger?.warn?.(`[agent-switch] preset registration failed: ${error?.message ?? error}`)
+    })
+  })
+
+  // ── The settings page's small API ────────────────────────────────────────
+  ctx.inject(['webServer'], (scoped) => {
+    const webServer = scoped.get('webServer')
+    if (webServer === undefined) return
+    scoped.effect(() => {
+      const handler = (req, res) => {
+        void (async () => {
+          const url = new URL(req.url ?? '/', 'http://localhost')
+          const tail = url.pathname.slice(prefix.length)
+          if (tail !== '' && tail !== '/' && tail !== '/api') {
+            sendJson(res, 404, { ok: false, error: 'not found' })
+            return
+          }
+          await ready
+          if (req.method === 'GET' || req.method === 'HEAD') {
+            sendJson(res, 200, await snapshot())
+            return
+          }
+          if (req.method === 'POST') {
+            let body
+            try {
+              body = await readJsonBody(req)
+            } catch (error) {
+              sendJson(res, 400, { ok: false, error: error?.message ?? 'invalid body' })
+              return
+            }
+            const answer = await dispatch(body)
+            sendJson(res, answer.status, answer.payload)
+            return
+          }
+          res.writeHead(405, { allow: 'GET, HEAD, POST' })
+          res.end()
+        })().catch((error) => {
+          ctx.logger?.warn?.(`[agent-switch] request failed: ${error?.message ?? error}`)
+          try {
+            sendJson(res, 500, { ok: false, error: 'request failed' })
+          } catch {
+            /* the response is already gone */
+          }
+        })
+      }
+      const dispose = webServer.register({ kind: 'prefix', path: prefix, handler })
+      ctx.logger?.info?.(`[agent-switch] settings API mounted at ${prefix} (state: ${stateFile})`)
+      return dispose
+    }, 'agent-switch.api')
+  })
+}

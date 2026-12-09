@@ -1,0 +1,10 @@
+# agent-switch bundle patch: one host-plane row.
+#
+# The row has to see every agent (agent/created) and serve its own small HTTP
+# API for the settings page, so it is mounted host-plane rather than inside a
+# preset realm.
+- insert:
+    - id: agent-switch
+      name: 'dsh-agent-switch'
+      config:
+        routePrefix: '/agent-switch'
