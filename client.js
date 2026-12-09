@@ -35,8 +35,8 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
-      nav: '工作区默认值',
-      title: '工作区默认值',
+      nav: '智能体切换',
+      title: '智能体切换',
       intro: '为每个工作区设置默认模型、Agent 预设与权限。工作区内新建的会话在首次回复前应用这些设置。',
       tabWorkspace: '工作区',
       tabPresets: '预设管理',
@@ -50,6 +50,7 @@ window.__ModuleLoader__.load({
       personaEdit: '编辑人设卡',
       personaEmpty: '还没有人设卡。',
       personaGroupEmpty: '这一类还没有卡。',
+      layerNoSection: '这一层还没有段。',
       personaName: '名字',
       personaNamePlaceholder: '例如：瑶光 / 编译器老教授',
       personaDeleteTitle: '删除这张人设卡？',
@@ -69,7 +70,7 @@ window.__ModuleLoader__.load({
       importRoleHint: '只读 ROLE.md 的 id、名字和一句话介绍，正文不会整段搬进卡片。',
       importPick: '选一个角色',
       doImport: '导入',
-      master: '启用工作区默认值',
+      master: '启用智能体切换',
       masterOn: '已启用。新建会话将应用下列设置。',
       masterOff: '已停用。新建会话使用系统默认设置。',
       deployment: '系统默认模型',
@@ -144,6 +145,7 @@ window.__ModuleLoader__.load({
       personaEdit: 'Edit persona',
       personaEmpty: 'No persona yet.',
       personaGroupEmpty: 'No card in this group yet.',
+      layerNoSection: 'No section in this layer yet.',
       personaName: 'Name',
       personaNamePlaceholder: 'e.g. Yaoguang / Compiler professor',
       personaDeleteTitle: 'Delete this persona?',
@@ -339,6 +341,9 @@ window.__ModuleLoader__.load({
 .wd-tree-hint{font-size:11.5px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .wd-tree-body{margin-top:8px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
+.wd-tree-group{display:flex;flex-direction:column;gap:2px;padding:10px 0;
+  border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
+.wd-tree-group:first-of-type{border-top:0;padding-top:0}
 .wd-banner{position:relative;display:flex;flex-direction:column;gap:6px;padding:13px 15px;border-radius:12px;
   border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));
   background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.03));transition:border-color .14s ease,box-shadow .14s ease;min-width:0}
@@ -947,9 +952,13 @@ window.__ModuleLoader__.load({
         ),
       ]
 
-      // The first group starts open so the tree is not a wall of arrows.
+      // The list's first group starts open so the tree is not a wall of arrows.
       if (templateList.length > 0 && personaOpen[templateList[0].id] === undefined) {
         setPersonaOpen({ ...personaOpen, [templateList[0].id]: true })
+      }
+      // The editor's identity layer starts open too: it is the one always filled.
+      if (personaDraft !== null && personaOpen.L1 === undefined) {
+        setPersonaOpen({ ...personaOpen, L1: true })
       }
 
       if (personaDraftRef.current !== personaDraft) personaDraftRef.current = personaDraft
@@ -997,92 +1006,65 @@ window.__ModuleLoader__.load({
             'aria-label': t('personaName'),
             onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.currentTarget.value }),
           }),
-          h('div', { className: 'wd-layers' },
-            h('span', { className: 'wd-layers-title' }, t('layerTitle')),
-            ...['L1', 'L2', 'L3'].map((id) => {
-              const specs = template.sections.filter((spec) => (spec.layer ?? 'L1') === id)
-              const on = specs.filter((spec) => personaDraft.sections?.[spec.key]?.on === true)
-              return h('button', {
-                key: id,
+          ...['L1', 'L2', 'L3'].map((id) => {
+            const specs = template.sections.filter((spec) => (spec.layer ?? 'L1') === id)
+            const open = personaOpen[id] === true
+            const lit = specs.filter((spec) => personaDraft.sections?.[spec.key]?.on === true).length
+            return h('div', { key: id, className: 'wd-tree-group' },
+              h('button', {
                 type: 'button',
-                className: `wd-btn sm${on.length === specs.length && specs.length > 0 ? ' primary' : ''}`,
-                disabled: busy,
-                title: t(`layerHint${id}`),
-                onClick: () => {
-                  // Everything this handler needs comes from the ref, never from
-                  // the render that drew this button: the page re-renders on every
-                  // section change, and a stale closure made it look dead.
-                  const draft = personaDraftRef.current ?? personaDraft
-                  const live = templateById(draft.template) ?? template
-                  const specs = live.sections.filter((spec) => (spec.layer ?? 'L1') === id)
-                  const current = draft.sections ?? {}
-                  const lit = specs.filter((spec) => current[spec.key]?.on === true).length
-                  const all = specs.length > 0 && lit === specs.length
-                  const sections = { ...current }
-                  for (const spec of specs) {
-                    sections[spec.key] = { ...(sections[spec.key] ?? { text: '' }), on: all ? false : true }
-                  }
-                  personaDraftRef.current = { ...draft, sections }
-                  setPersonaDraft(personaDraftRef.current)
-                },
-              }, `${t(`layer${id}`)}${on.length > 0 ? ` ${on.length}/${specs.length}` : ''}`)
-            }),
-            h('button', {
-              type: 'button',
-              className: 'wd-btn sm',
-              disabled: busy,
-              onClick: () => {
-                const sections = {}
-                for (const spec of template.sections) {
-                  sections[spec.key] = { ...(personaDraft.sections?.[spec.key] ?? { text: '' }), on: (spec.layer ?? 'L1') === 'L1' }
-                }
-                setPersonaDraft({ ...personaDraft, sections })
+                className: 'wd-tree-head',
+                'aria-expanded': open ? 'true' : 'false',
+                onClick: () => setPersonaOpen({ ...personaOpen, [id]: !open }),
               },
-            }, t('layerNone')),
-            h('button', {
-              type: 'button',
-              className: 'wd-btn sm',
-              disabled: busy,
-              onClick: () => {
-                const sections = {}
-                for (const spec of template.sections) {
-                  sections[spec.key] = { ...(personaDraft.sections?.[spec.key] ?? { text: '' }), on: true }
-                }
-                setPersonaDraft({ ...personaDraft, sections })
-              },
-            }, t('layerAll')),
-          ),
-          template.sections.map((spec) => {
-            const section = personaDraft.sections?.[spec.key] ?? { on: spec.on === true, text: '' }
-            const length = section.text?.length ?? 0
-            return h('div', { key: spec.key, className: 'wd-section' },
-              h('div', { className: 'wd-section-head' },
-                h('span', { className: 'wd-section-name' }, spec.label),
-                h('span', { className: `wd-meter${length > spec.limit ? ' over' : ''}` }, `${length}/${spec.limit}`),
-                h('label', { className: 'wd-check' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: section.on === true,
-                    onChange: (event) => setPersonaDraft({
-                      ...personaDraft,
-                      sections: { ...personaDraft.sections, [spec.key]: { ...section, on: event.currentTarget.checked } },
-                    }),
-                  }),
-                  section.on === true ? '注入' : '不注入',
-                ),
+              h('span', { className: 'wd-tree-caret', style: { transform: open ? 'rotate(90deg)' : 'none' } },
+                h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+                  h('path', { d: 'M6 3.5 10.5 8 6 12.5' })),
               ),
-              h('textarea', {
-                className: 'wd-textarea',
-                rows: spec.limit > 120 ? 3 : 2,
-                value: section.text ?? '',
-                placeholder: spec.label,
-                onChange: (event) => setPersonaDraft({
-                  ...personaDraft,
-                  sections: { ...personaDraft.sections, [spec.key]: { ...section, text: event.currentTarget.value } },
-                }),
-              }),
+              h('span', { className: 'wd-tree-name' }, t(`layer${id}`)),
+              h('span', { className: 'wd-tree-count' }, `${lit}/${specs.length}`),
+              h('span', { className: 'wd-tree-hint' }, t(`layerHint${id}`)),
+              ),
+              open
+                ? h('div', { className: 'wd-tree-body' },
+                    specs.length === 0
+                      ? h('div', { className: 'wd-empty' }, t('layerNoSection'))
+                      : specs.map((spec) => {
+                          const section = personaDraft.sections?.[spec.key] ?? { on: spec.on === true, text: '' }
+                          const length = section.text?.length ?? 0
+                          return h('div', { key: spec.key, className: 'wd-section' },
+                            h('div', { className: 'wd-section-head' },
+                              h('span', { className: 'wd-section-name' }, spec.label),
+                              h('span', { className: `wd-meter${length > spec.limit ? ' over' : ''}` }, `${length}/${spec.limit}`),
+                              h('label', { className: 'wd-check' },
+                                h('input', {
+                                  type: 'checkbox',
+                                  checked: section.on === true,
+                                  onChange: (event) => setPersonaDraft({
+                                    ...personaDraft,
+                                    sections: { ...personaDraft.sections, [spec.key]: { ...section, on: event.currentTarget.checked } },
+                                  }),
+                                }),
+                                section.on === true ? '注入' : '不注入',
+                              ),
+                            ),
+                            h('textarea', {
+                              className: 'wd-textarea',
+                              rows: spec.limit > 120 ? 3 : 2,
+                              value: section.text ?? '',
+                              placeholder: spec.label,
+                              onChange: (event) => setPersonaDraft({
+                                ...personaDraft,
+                                sections: { ...personaDraft.sections, [spec.key]: { ...section, text: event.currentTarget.value } },
+                              }),
+                            }),
+                          )
+                        }),
+                  )
+                : null,
             )
           }),
+
           h('div', { style: { display: 'flex', gap: '8px' } },
             h('button', {
               type: 'button',
