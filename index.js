@@ -220,44 +220,68 @@ const PERSONA_LAYERS = {
   L3: { id: 'L3', name: '专精', hint: '知道什么、怎么推理、何时说不确定——让他能干活。' },
 }
 
+/**
+ * Every section a card can carry, whatever template it uses.
+ *
+ * One table instead of three: a card that is a person and an expert at once
+ * needs both the roleplay sections and the professional ones, and a template
+ * that dropped the others made that impossible. `layer` is what the editor's
+ * tree groups by; `on` is only the default the template turns on.
+ */
+const PERSONA_SECTIONS = [
+  // L1 身份 — who the character is.
+  { key: 'brief', label: '一句话', limit: 120, on: true, layer: 'L1' },
+  { key: 'identity', label: '身份与外形', limit: 800, on: false, layer: 'L1' },
+  { key: 'role', label: '角色与资历', limit: 300, on: false, layer: 'L1' },
+  // L2 丰满 — what makes it a person.
+  { key: 'tone', label: '口吻补充', limit: 80, on: false, layer: 'L2' },
+  { key: 'persona', label: '性格与关系', limit: 500, on: false, layer: 'L2' },
+  { key: 'speech', label: '说话方式（可含示例对话）', limit: 500, on: false, layer: 'L2' },
+  { key: 'voice', label: '表达风格', limit: 300, on: false, layer: 'L2' },
+  { key: 'lore', label: '背景故事', limit: 1500, on: false, layer: 'L2' },
+  { key: 'scene', label: '开场处境', limit: 200, on: false, layer: 'L2' },
+  // L3 专精 — what makes it useful at work.
+  { key: 'knowledge', label: '知道什么 / 不擅长什么', limit: 300, on: false, layer: 'L3' },
+  { key: 'guardrail', label: '不确定与核实', limit: 150, on: false, layer: 'L3' },
+  { key: 'bounds', label: '边界', limit: 200, on: false, layer: 'L3' },
+]
+
+const SPEC_BY_KEY = new Map(PERSONA_SECTIONS.map((spec) => [spec.key, spec]))
+
+/**
+ * A template is a skeleton plus the switches it turns on.
+ *
+ * `sections` lists the keys the template starts with; every card still carries
+ * the whole table, so switching a template never deletes a section.
+ */
 const PERSONA_TEMPLATES = {
   minimal: {
     id: 'minimal',
     name: '身份',
     hint: '一句话定义他是谁、他的存在。',
     total: 200,
-    sections: [
-      { key: 'brief', label: '一句话', limit: 120, on: true, layer: 'L1' },
-      { key: 'tone', label: '口吻补充', limit: 80, on: false, layer: 'L2' },
-    ],
+    sections: ['brief'],
   },
   expert: {
     id: 'expert',
     name: '专业领域',
     hint: '角色与资历、知道什么、表达风格、不确定时怎么说。',
     total: 900,
-    sections: [
-      { key: 'role', label: '角色与资历', limit: 300, on: true , layer: 'L1'},
-      { key: 'knowledge', label: '知道什么 / 不擅长什么', limit: 300, on: false , layer: 'L3'},
-      { key: 'voice', label: '表达风格', limit: 300, on: false , layer: 'L2'},
-      { key: 'guardrail', label: '不确定与核实', limit: 150, on: true , layer: 'L3'},
-      { key: 'lore', label: '背景与经历', limit: 1200, on: false , layer: 'L2'},
-    ],
+    sections: ['role', 'knowledge', 'voice', 'guardrail', 'lore'],
   },
   cosplay: {
     id: 'cosplay',
     name: '角色扮演',
-    hint: '身份外形、性格关系、说话方式（可带示例）、开场处境、边界。',
+    hint: '身份外形、性格关系、说话方式（可含示例）、开场处境、边界。',
     total: 2400,
-    sections: [
-      { key: 'identity', label: '身份与外形', limit: 800, on: true , layer: 'L1'},
-      { key: 'persona', label: '性格与关系', limit: 500, on: false , layer: 'L2'},
-      { key: 'speech', label: '说话方式（可含示例对话）', limit: 500, on: false , layer: 'L2'},
-      { key: 'lore', label: '背景故事', limit: 1500, on: false, layer: 'L2' },
-      { key: 'scene', label: '开场处境', limit: 200, on: false , layer: 'L2'},
-      { key: 'bounds', label: '边界', limit: 200, on: false , layer: 'L3'},
-    ],
+    sections: ['identity', 'persona', 'speech', 'lore', 'scene', 'bounds'],
   },
+}
+
+/** The full section list a template offers, with its own default switch. */
+function sectionsOf(template) {
+  const wanted = new Set(template.sections)
+  return PERSONA_SECTIONS.map((spec) => ({ ...spec, on: wanted.has(spec.key) || spec.on === true }))
 }
 
 /** Heading words that mean "household rules", not character. */
@@ -358,7 +382,7 @@ function mapRoleDocument(source) {
  * @returns {Array<{ key: string, label: string, limit: number, on: boolean }>} extra specs.
  */
 function extraSectionsOf(incoming, template) {
-  const known = new Set(template.sections.map((spec) => spec.key))
+  const known = new Set(sectionsOf(template).map((spec) => spec.key))
   const out = []
   for (const [key, section] of Object.entries(incoming ?? {})) {
     if (known.has(key) || section === null || typeof section !== 'object') continue
@@ -424,7 +448,7 @@ function cleanPersona(raw) {
   const template = templateOf(text(raw.template))
   const sections = {}
   const stored = raw.sections !== null && typeof raw.sections === 'object' ? raw.sections : {}
-  for (const spec of [...template.sections, ...extraSectionsOf(stored, template)]) {
+  for (const spec of [...sectionsOf(template), ...extraSectionsOf(stored, template)]) {
     const section = stored[spec.key]
     if (section === null || typeof section !== 'object') continue
     const body = text(section.text).slice(0, 4000)
@@ -461,17 +485,10 @@ const EXTRA_SECTION_LABELS = {
   extra: '未归类',
 }
 
-/** The label a section gets in the injected text, for keys the template does not declare. */
+/** The label a section gets in the injected text. */
 function specLabel(template, key) {
-  const spec = template.sections.find((item) => item.key === key)
+  const spec = SPEC_BY_KEY.get(key)
   if (spec !== undefined) return spec.label
-  // A section this template does not declare (a mixed card carrying the other
-  // template's sections) still needs a readable label: look it up in every
-  // template, and fall back to the key only when nothing knows it.
-  for (const other of Object.values(PERSONA_TEMPLATES)) {
-    const found = other.sections.find((item) => item.key === key)
-    if (found !== undefined) return found.label
-  }
   return EXTRA_SECTION_LABELS[key] ?? key
 }
 
@@ -825,8 +842,8 @@ export function apply(ctx, config = {}) {
         name: template.name,
         hint: template.hint,
         total: template.total,
-        sections: template.sections.map((spec) => ({
-          key: spec.key, label: spec.label, limit: spec.limit, on: spec.on, layer: spec.layer ?? 'L1',
+        sections: sectionsOf(template).map((spec) => ({
+          key: spec.key, label: spec.label, limit: spec.limit, on: spec.on === true, layer: spec.layer ?? 'L1',
         })),
       })),
       personaLayers: Object.values(PERSONA_LAYERS),
@@ -908,7 +925,7 @@ export function apply(ctx, config = {}) {
       const sections = {}
       const overs = []
       let total = 0
-      for (const spec of [...template.sections, ...extraSectionsOf(incoming, template)]) {
+      for (const spec of [...sectionsOf(template), ...extraSectionsOf(incoming, template)]) {
         const section = incoming[spec.key]
         const bodyText = text(section?.text).slice(0, 4000)
         if (bodyText === '') continue
