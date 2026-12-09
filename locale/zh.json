@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "工作区默认值",
-    "description": "每个工作区自己的开局：默认模型、默认 agent 预设、默认权限，以及分段注入的人设卡。只作用于还没说过话的新会话。",
-    "detail": "docs/DETAIL.md"
+    "description": "每个工作区自己的开局：默认模型、默认 Agent 预设、默认权限、人设卡。只作用于还没说过话的新会话。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

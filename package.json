@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-switch",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": false,
   "description": "Per-workspace defaults for DeepSeek Harness: model, agent preset, permission and persona cards. 每个工作区自己的开局。",
   "type": "module",
@@ -41,14 +41,19 @@
   },
   "license": "MIT",
   "keywords": [
-    "deepseek-harness",
-    "dsh",
-    "cordis",
-    "plugin",
-    "workspace",
-    "default-model",
     "agent-preset",
-    "persona"
+    "cordis",
+    "deepseek-harness",
+    "default-model",
+    "defaults",
+    "dsh",
+    "model",
+    "permission",
+    "persona",
+    "persona-card",
+    "plugin",
+    "roleplay",
+    "workspace"
   ],
   "repository": {
     "type": "git",

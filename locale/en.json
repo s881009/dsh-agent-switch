@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Workspace defaults",
+    "title": "Agent Switch",
     "description": "Per-workspace opening defaults: model, agent preset, permission, and sectioned persona cards. Only affects sessions that have not spoken yet.",
     "detail": "docs/DETAIL.md"
   }
