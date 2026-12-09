@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useMemo, useState } = React
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     /** Settings API of the host half. */
     const API = '/agent-switch/api'
@@ -407,6 +407,8 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(null)
       /** The persona card editor's draft. */
       const [personaDraft, setPersonaDraft] = useState(null)
+      /** The draft the layer buttons read: one object every handler sees current. */
+      const personaDraftRef = useRef(null)
 
       const load = useCallback(async () => {
         setStatus('loading')
@@ -899,6 +901,8 @@ window.__ModuleLoader__.load({
         ),
       ]
 
+      if (personaDraftRef.current !== personaDraft) personaDraftRef.current = personaDraft
+
       const personaEditor = personaDraft === null ? null : (() => {
         const template = templateById(personaDraft.template)
         const used = template.sections.reduce((sum, spec) => sum + (personaDraft.sections?.[spec.key]?.text?.length ?? 0), 0)
@@ -951,15 +955,24 @@ window.__ModuleLoader__.load({
                 key: id,
                 type: 'button',
                 className: `wd-btn sm${on.length === specs.length && specs.length > 0 ? ' primary' : ''}`,
-                disabled: busy || specs.length === 0,
+                disabled: busy,
                 title: t(`layerHint${id}`),
                 onClick: () => {
-                  const all = on.length === specs.length && specs.length > 0
-                  const sections = { ...personaDraft.sections }
+                  // Everything this handler needs comes from the ref, never from
+                  // the render that drew this button: the page re-renders on every
+                  // section change, and a stale closure made it look dead.
+                  const draft = personaDraftRef.current ?? personaDraft
+                  const live = templateById(draft.template) ?? template
+                  const specs = live.sections.filter((spec) => (spec.layer ?? 'L1') === id)
+                  const current = draft.sections ?? {}
+                  const lit = specs.filter((spec) => current[spec.key]?.on === true).length
+                  const all = specs.length > 0 && lit === specs.length
+                  const sections = { ...current }
                   for (const spec of specs) {
-                    sections[spec.key] = { ...(sections[spec.key] ?? { text: '' }), on: all ? false : spec.on === true || id === 'L1' }
+                    sections[spec.key] = { ...(sections[spec.key] ?? { text: '' }), on: all ? false : true }
                   }
-                  setPersonaDraft({ ...personaDraft, sections })
+                  personaDraftRef.current = { ...draft, sections }
+                  setPersonaDraft(personaDraftRef.current)
                 },
               }, `${t(`layer${id}`)}${on.length > 0 ? ` ${on.length}/${specs.length}` : ''}`)
             }),
