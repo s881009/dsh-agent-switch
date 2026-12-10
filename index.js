@@ -1134,6 +1134,13 @@ export function apply(ctx, config = {}) {
         ctx.logger?.warn?.(`[agent-switch] could not back the state up: ${error?.message ?? error}`)
       }
       delete state.personas[id]
+      // The files go too: a card that no longer exists must not leave a
+      // directory behind.
+      try {
+        await rm(mediaRoot(id), { recursive: true, force: true })
+      } catch {
+        /* already gone */
+      }
       for (const [key, entry] of Object.entries(state.workspaces)) {
         if (entry.persona === id) state.workspaces[key] = { ...entry, persona: null }
       }
