@@ -873,13 +873,17 @@ function cleanState(raw) {
     // Auto-binding is a per-workspace switch: on binds the new session to the
     // agent the workspace's directory names, the way dsh-auto-bind does it.
     const autoBind = entry.autoBind === true
-    if (model === null && agentPreset === '' && permissionPreset === '' && persona === '' && !autoBind) continue
+    // Workspace tidy is a per-workspace switch: on injects the workspace-tidy
+    // skill into the new sessions' system prompt.
+    const tidy = entry.tidy === true
+    if (model === null && agentPreset === '' && permissionPreset === '' && persona === '' && !autoBind && !tidy) continue
     workspaces[key] = {
       model,
       agentPreset: agentPreset === '' ? null : agentPreset,
       permissionPreset: permissionPreset === '' ? null : permissionPreset,
       persona: persona === '' ? null : persona,
       autoBind,
+      tidy,
     }
   }
   const presets = {}
@@ -1101,6 +1105,8 @@ export function apply(ctx, config = {}) {
   const registered = new Map()
   /** @type {Map<string, () => void>} session id → persona section disposer. */
   const personaDisposers = new Map()
+  /** Session id → the workspace-tidy section disposer, same ownership as personas. */
+  const tidyDisposers = new Map()
 
   /**
    * Register one stored preset with the registry.
@@ -1207,6 +1213,7 @@ export function apply(ctx, config = {}) {
         permissionPreset: entry?.permissionPreset ?? null,
         persona: entry?.persona ?? null,
         autoBind: entry?.autoBind === true,
+        tidy: entry?.tidy === true,
       }
     })
     // A stored directory that is no longer registered still shows, so its
@@ -1221,6 +1228,7 @@ export function apply(ctx, config = {}) {
         permissionPreset: entry.permissionPreset ?? null,
         persona: entry.persona ?? null,
         autoBind: entry.autoBind === true,
+        tidy: entry.tidy === true,
       })
     }
     let deploymentDefault = null
@@ -1274,14 +1282,14 @@ export function apply(ctx, config = {}) {
     const entryFor = (path) => {
       const key = pathKey(path)
       if (key === '') return null
-      const entry = state.workspaces[key] ?? { model: null, agentPreset: null, permissionPreset: null, persona: null, autoBind: false }
+      const entry = state.workspaces[key] ?? { model: null, agentPreset: null, permissionPreset: null, persona: null, autoBind: false, tidy: false }
       return { key, entry }
     }
 
     /** Write back one entry, dropping it when nothing is configured. */
     const saveEntry = async (key, entry) => {
       const empty = entry.model === null && entry.agentPreset === null && entry.permissionPreset === null
-        && entry.persona === null && entry.autoBind !== true
+        && entry.persona === null && entry.autoBind !== true && entry.tidy !== true
       if (empty) delete state.workspaces[key]
       else state.workspaces = { ...state.workspaces, [key]: entry }
       await persist()
@@ -1309,13 +1317,15 @@ export function apply(ctx, config = {}) {
 
     if (action === 'set-workspace-preset' || action === 'set-workspace-permission'
       || action === 'set-workspace-persona'
-      || action === 'set-workspace-autobind') {
+      || action === 'set-workspace-autobind'
+      || action === 'set-workspace-tidy') {
       const target = entryFor(body.path)
       if (target === null) return { status: 400, payload: { ok: false, error: 'missing workspace path' } }
       const value = text(body.preset ?? body.persona)
       if (action === 'set-workspace-preset') target.entry.agentPreset = value === '' ? null : value
       else if (action === 'set-workspace-permission') target.entry.permissionPreset = value === '' ? null : value
       else if (action === 'set-workspace-autobind') target.entry.autoBind = body.value === true
+      else if (action === 'set-workspace-tidy') target.entry.tidy = body.value === true
       else target.entry.persona = idOf(value) === '' ? null : idOf(value)
       await saveEntry(target.key, target.entry)
       return { status: 200, payload: await snapshot() }
@@ -1784,6 +1794,30 @@ function autoBindRules() {
         }
       }
 
+      // The tidy switch injects the workspace-tidy skill's rules into this
+      // session's system prompt, so "tidy this workspace" is always at hand.
+      // Same ownership as the persona: this agent's context only.
+      if (entry.tidy === true) {
+        try {
+          const source = await readFile(join(SKILLS_DIR, TIDY_SKILL_NAME, 'SKILL.md'), 'utf8')
+          const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source)
+          const body = match === null ? source : match[2].trim()
+          const dispose = agent.ctx.effect(
+            () => agent.ctx.systemPrompt.section({
+              name: 'agent-switch:workspace-tidy',
+              // After the persona, before runtime context.
+              order: 7,
+              text: () => body,
+            }),
+            'agent-switch.tidy',
+          )
+          tidyDisposers.set(agent.session.id, dispose)
+          ctx.logger?.info?.(`[agent-switch] ${directory} → workspace-tidy skill injected`)
+        } catch (error) {
+          ctx.logger?.warn?.(`[agent-switch] tidy skill was not applied: ${error?.message ?? error}`)
+        }
+      }
+
       if (entry.agentPreset !== null) {
         const registry = ctx.get('agentPresets')
         if (registry !== undefined) {
@@ -1820,13 +1854,15 @@ function autoBindRules() {
 
   ctx.on('agent/disposed', ({ agent }) => {
     const id = agent?.session?.id
-    const dispose = id === undefined ? undefined : personaDisposers.get(id)
-    if (dispose === undefined) return
-    personaDisposers.delete(id)
-    try {
-      dispose()
-    } catch {
-      /* the agent context is already gone */
+    for (const map of [personaDisposers, tidyDisposers]) {
+      const dispose = id === undefined ? undefined : map.get(id)
+      if (dispose === undefined) continue
+      map.delete(id)
+      try {
+        dispose()
+      } catch {
+        /* the agent context is already gone */
+      }
     }
   }, { global: true })
 
@@ -1835,6 +1871,61 @@ function autoBindRules() {
     void registerAll().catch((error) => {
       ctx.logger?.warn?.(`[agent-switch] preset registration failed: ${error?.message ?? error}`)
     })
+  })
+
+  // ── The workspace-tidy skill ────────────────────────────────────────────
+  // The plugin ships one runtime skill: the house's workspace-tidy rules,
+  // condensed from what the household actually does (tools/ layering,
+  // _archive/, asset inventory, AGENTS.md wayfinding). A workspace that
+  // turns the switch on gets the skill injected into its new sessions'
+  // system prompt, so "tidy this workspace" is always at hand.
+  const SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'skills')
+  const TIDY_SKILL_NAME = 'workspace-tidy'
+
+  /**
+   * Read the bundled SKILL.md and register it with the skills registry.
+   *
+   * Registration is best-effort: a host without the skills service (or a
+   * duplicate name) logs and moves on — the switch keeps working either way,
+   * it just has nothing to inject until the registry appears.
+   */
+  async function registerTidySkill() {
+    const registry = ctx.get('skills')
+    if (registry === undefined || typeof registry.register !== 'function') return false
+    let source
+    try {
+      source = await readFile(join(SKILLS_DIR, TIDY_SKILL_NAME, 'SKILL.md'), 'utf8')
+    } catch (error) {
+      ctx.logger?.warn?.(`[agent-switch] could not read the tidy skill: ${error?.message ?? error}`)
+      return false
+    }
+    // The frontmatter carries name/description; the body is the instruction.
+    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source)
+    const body = match === null ? source : match[2].trim()
+    let description = ''
+    if (match !== null) {
+      const at = match[1].split(/\r?\n/).find((line) => line.startsWith('description:'))
+      if (at !== undefined) description = at.slice('description:'.length).trim()
+    }
+    try {
+      registry.register({
+        name: TIDY_SKILL_NAME,
+        description: description === '' ? '按 Re:0 的规矩整理一个工作区。' : description,
+        content: body,
+        whenToUse: '要「整理这个工作区」「把家收拾干净」「工作区太乱了」时加载。',
+      })
+      ctx.logger?.info?.(`[agent-switch] runtime skill "${TIDY_SKILL_NAME}" registered`)
+      return true
+    } catch (error) {
+      ctx.logger?.warn?.(`[agent-switch] tidy skill registration failed: ${error?.message ?? error}`)
+      return false
+    }
+  }
+
+  // Try at apply time, and again whenever the skills service shows up.
+  void registerTidySkill()
+  ctx.inject(['skills'], () => {
+    void registerTidySkill()
   })
 
   /**

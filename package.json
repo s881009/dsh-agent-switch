@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-switch",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": false,
   "description": "Per-workspace defaults for DeepSeek Harness: model, agent preset, permission and persona cards. 每个工作区自己的开局。",
   "type": "module",
@@ -10,7 +10,8 @@
     "./client": "./client.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./skills/*": "./skills/*"
   },
   "files": [
     "index.js",
@@ -19,6 +20,7 @@
     "locale/*.json",
     "market/*.json",
     "market/README.md",
+    "skills/workspace-tidy/SKILL.md",
     "docs",
     "icon.svg",
     "README.md",

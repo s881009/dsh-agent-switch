@@ -1,3 +1,13 @@
+## 0.10.0 — 2026-12-10
+
+- **工作区整理 skill 集成**：插件自带一个 runtime skill `workspace-tidy`——
+  把家里那套工作区整理规矩浓缩成 SKILL.md（tools/ 分层、_archive/、资产清单、AGENTS.md 指路、
+  判据与「不动的」清单），随插件注册进 skills 注册表，模型和用户都能调用。
+- **每工作区「工作区整理」开关**：工作区表加第七列；开 = 这个工作区的新会话系统提示里
+  自动注入 workspace-tidy 的正文（order 7，紧跟人设卡之后），关 = 不注入。
+  删卡/清会话时随 agent 一起 dispose，不漏。
+- SKILL.md 随包发布（`skills/workspace-tidy/SKILL.md`），不依赖机器上装没装 icm-architect。
+
 ## 0.9.0 — 2026-12-10
 
 - **介绍页重写**：README 与 DETAIL（中/英）加「设计理念」段——工作区是角色的家、

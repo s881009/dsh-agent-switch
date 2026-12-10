@@ -69,6 +69,8 @@ window.__ModuleLoader__.load({
       fieldPersona: '人设卡',
       fieldAutoBind: '自动认人',
       autoBindHint: '开：新会话按工作区绑到对应 agent（dsh-auto-bind 的规则表）。约 +0~50 token/轮。',
+      fieldTidy: '工作区整理',
+      tidyHint: '开：新会话自动带上 workspace-tidy skill（tools/ 分层、归档、资产清单、AGENTS.md 指路）。约 +300 token/轮。',
       inheritPersona: '跟随系统默认人设',
       personaHint: '分段注入：只开需要的那几段，其余不占 token。默认只注入一句话。',
       personaNew: '新建人设卡',
@@ -199,6 +201,8 @@ window.__ModuleLoader__.load({
       fieldPersona: 'Persona',
       fieldAutoBind: 'Auto-bind',
       autoBindHint: 'On: a new session binds to the agent its directory names (dsh-auto-bind rules). Roughly +0-50 tokens per turn.',
+      fieldTidy: 'Workspace tidy',
+      tidyHint: 'On: a new session carries the workspace-tidy skill (tools/ layering, archiving, asset inventory, AGENTS.md wayfinding). Roughly +300 tokens per turn.',
       inheritPersona: 'Follow the system default persona',
       personaHint: 'Sectioned injection: only enabled sections cost tokens.',
       personaNew: 'New persona',
@@ -362,7 +366,7 @@ window.__ModuleLoader__.load({
   color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
 .wd-toggle input{accent-color:var(--dsw-alias-brand-primary,#3b82f6);cursor:pointer}
 .wd-table{display:flex;flex-direction:column;min-width:0}
-.wd-colhead,.wd-row{display:grid;grid-template-columns:minmax(130px,.9fr) minmax(126px,.88fr) minmax(126px,.88fr) minmax(116px,.8fr) minmax(126px,.88fr) minmax(84px,.6fr);
+.wd-colhead,.wd-row{display:grid;grid-template-columns:minmax(130px,.9fr) minmax(126px,.88fr) minmax(126px,.88fr) minmax(116px,.8fr) minmax(126px,.88fr) minmax(84px,.6fr) minmax(84px,.6fr);
   gap:12px;align-items:center;min-width:0}
 .wd-colhead{padding:0 0 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16))}
 .wd-colhead span{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;
@@ -865,6 +869,7 @@ window.__ModuleLoader__.load({
                   h('span', null, label('permission', t('fieldPermission'))),
                   h('span', null, label('persona', t('fieldPersona'))),
                   h('span', null, t('fieldAutoBind')),
+                  h('span', null, t('fieldTidy')),
                 ),
                 rows.map((row) =>
                   h('div', { key: row.path, className: 'wd-row' },
@@ -926,6 +931,22 @@ window.__ModuleLoader__.load({
                           }),
                         }),
                         h('span', { className: 'wd-toggle-text' }, row.autoBind === true ? '开' : '关'),
+                      ),
+                    ),
+                    h('div', { className: 'wd-cell' },
+                      h('span', { className: 'wd-field-label' }, t('fieldTidy')),
+                      h('label', { className: 'wd-toggle', title: t('tidyHint') },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: row.tidy === true,
+                          disabled: busy,
+                          onChange: (event) => void post({
+                            action: 'set-workspace-tidy',
+                            path: row.path,
+                            value: event.currentTarget.checked,
+                          }),
+                        }),
+                        h('span', { className: 'wd-toggle-text' }, row.tidy === true ? '开' : '关'),
                       ),
                     ),
                   ),
