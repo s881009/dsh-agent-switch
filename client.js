@@ -64,6 +64,8 @@ window.__ModuleLoader__.load({
       extImported: '外部源已导成人设卡',
       extKind_tavern: '角色卡',
       extKind_skill: '技能文档',
+      srcDefaultTitle: '默认源（插件自带）',
+      srcDefaultHint: '三个内置模板，随插件发布——点一个，打开人设卡编辑器，模板已经选好。',
       fieldPersona: '人设卡',
       fieldAutoBind: '自动认人',
       autoBindHint: '开：新会话按工作区绑到对应 agent（dsh-auto-bind 的规则表）。约 +0~50 token/轮。',
@@ -192,6 +194,8 @@ window.__ModuleLoader__.load({
       extImported: 'External source imported as a persona card',
       extKind_tavern: 'Character card',
       extKind_skill: 'Skill document',
+      srcDefaultTitle: 'Default source (shipped with the plugin)',
+      srcDefaultHint: 'Three built-in templates ship with the plugin — pick one and the persona editor opens with it selected.',
       fieldPersona: 'Persona',
       fieldAutoBind: 'Auto-bind',
       autoBindHint: 'On: a new session binds to the agent its directory names (dsh-auto-bind rules). Roughly +0-50 tokens per turn.',
@@ -1416,7 +1420,36 @@ window.__ModuleLoader__.load({
         )
       })()
 
+      // ── default agent market source ─────────────────────────────────────
+      // The three built-in templates are the plugin's own default source: a
+      // starting point that ships with it, no download, no version to track.
+      // One click opens the persona editor pre-filled with the template.
+      const defaultSourcePane = h('section', { key: 'market-default', className: 'wd-card' },
+        h('div', { className: 'wd-card-head' },
+          h('div', null,
+            h('div', { className: 'wd-card-title' }, t('srcDefaultTitle')),
+            h('div', { className: 'wd-card-hint' }, t('srcDefaultHint')),
+          ),
+        ),
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+          templateList.map((option) =>
+            h('button', {
+              key: option.id,
+              type: 'button',
+              className: 'wd-btn',
+              disabled: busy,
+              title: option.hint,
+              onClick: () => {
+                setTab('persona')
+                setPersonaDraft({ id: '', name: '', template: option.id, sections: {} })
+              },
+            }, option.name),
+          ),
+        ),
+      )
+
       const marketTab = [
+        defaultSourcePane,
         h('section', { key: 'market-list', className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
             h('div', null,
