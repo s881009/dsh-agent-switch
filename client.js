@@ -53,6 +53,8 @@ window.__ModuleLoader__.load({
       mediaAvatar: '头像',
       mediaFull: '全身立绘',
       mediaCard: '角色卡图',
+      mediaAnim: '透明动画',
+      mediaLive2d: 'Live2D',
       mediaUpload: '换一张',
       mediaClear: '清除',
       mediaFailed: '图传不上去',
@@ -155,6 +157,8 @@ window.__ModuleLoader__.load({
       mediaAvatar: 'Avatar',
       mediaFull: 'Full body',
       mediaCard: 'Card art',
+      mediaAnim: 'Transparent motion',
+      mediaLive2d: 'Live2D',
       mediaUpload: 'Replace',
       mediaClear: 'Clear',
       mediaFailed: 'The image could not be uploaded',
@@ -459,14 +463,25 @@ window.__ModuleLoader__.load({
         h('div', { className: 'wd-media-preview' },
           src === null
             ? h('span', { className: 'wd-media-empty' }, label)
-            : h('img', { src, alt: label, loading: 'lazy' }),
+            : slot === 'anim'
+              ? h('video', {
+                  src,
+                  muted: true,
+                  autoPlay: true,
+                  loop: true,
+                  playsInline: true,
+                  style: { width: '100%', height: '100%', objectFit: 'cover' },
+                })
+              : h('img', { src, alt: label, loading: 'lazy' }),
         ),
         h('div', { className: 'wd-media-actions' },
           h('label', { className: 'wd-btn sm' },
             uploading ? '…' : t('mediaUpload'),
             h('input', {
               type: 'file',
-              accept: 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml',
+              accept: slot === 'anim'
+                ? 'image/webp,image/gif,image/apng,video/webm,image/png'
+                : 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml',
               style: { display: 'none' },
               disabled: busy || uploading,
               onChange: (event) => { read(event.currentTarget); event.currentTarget.value = '' },
@@ -1106,7 +1121,7 @@ window.__ModuleLoader__.load({
             onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.currentTarget.value }),
           }),
           h('div', { className: 'wd-media' },
-            ...['avatar', 'full', 'card'].map((slot) => h(MediaSlot, {
+            ...['avatar', 'full', 'card', 'anim', 'live2d'].map((slot) => h(MediaSlot, {
               key: slot,
               slot,
               personaId: personaDraft.id,

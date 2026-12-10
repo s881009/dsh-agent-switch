@@ -455,13 +455,13 @@ function mediaRoot(personaId) {
 
 /** The extension a data URL carries, or '' when it is not a known image. */
 function dataUrlType(dataUrl) {
-  const match = /^data:(image\/[a-z+.-]+);base64,/.exec(dataUrl)
+  const match = /^data:(image\/[a-z+.-]+|video\/webm);base64,/.exec(dataUrl)
   if (match === null) return ''
-  const subtype = match[1].slice('image/'.length).split(';')[0]
+  const subtype = match[1].includes('/') ? match[1].split('/')[1].split(';')[0] : match[1].split(';')[0]
   for (const [ext, type] of Object.entries(MEDIA_TYPES)) {
-    if (type === `image/${subtype}`) return ext
+    if (type === `image/${subtype}` || type === `video/${subtype}`) return ext
   }
-  return subtype === 'svg+xml' ? '.svg' : ''
+  return subtype === 'svg+xml' ? '.svg' : subtype === 'apng' ? '.apng' : ''
 }
 
 /** The file name one card's slot currently points at, or null. */
@@ -515,7 +515,7 @@ async function storeMedia(personaId, slot, dataUrl) {
 /** One card's image ceiling; the route refuses more than this. */
 
 /** One media slot: a file name inside the persona's media directory. */
-const MEDIA_SLOTS = ['avatar', 'full', 'card']
+const MEDIA_SLOTS = ['avatar', 'full', 'card', 'anim', 'live2d']
 
 /** Image types the media route serves, with the content type each one gets. */
 const MEDIA_TYPES = {
@@ -526,6 +526,9 @@ const MEDIA_TYPES = {
   '.gif': 'image/gif',
   '.avif': 'image/avif',
   '.svg': 'image/svg+xml',
+  // Transparent motion: webm carries alpha, apng animates, gif is the fallback.
+  '.webm': 'video/webm',
+  '.apng': 'image/apng',
 }
 
 /**
@@ -545,6 +548,26 @@ function cleanMedia(raw) {
     out[slot] = value === '' ? null : value
   }
   return out
+}
+
+/**
+ * Merge an incoming media block onto what a card already had.
+ *
+ * A slot the incoming block leaves out keeps its old name; a slot it names as
+ * null or '' is cleared. Only the names travel — the files live on disk.
+ *
+ * @param {object | undefined} previous - what the card already had.
+ * @param {unknown} incoming - what the request carries.
+ * @returns {Record<string, string | null>} the merged block.
+ */
+function mergeMedia(previous, incoming) {
+  const merged = cleanMedia(previous)
+  const source = incoming !== null && typeof incoming === 'object' ? incoming : {}
+  for (const slot of MEDIA_SLOTS) {
+    if (!Object.hasOwn(source, slot)) continue
+    merged[slot] = text(source[slot]) === '' ? null : text(source[slot])
+  }
+  return merged
 }
 
 /** One stored persona card, recovered defensively. */
@@ -949,11 +972,7 @@ export function apply(ctx, config = {}) {
       myPresets: Object.values(state.presets),
       personas: Object.values(state.personas).map((persona) => ({
         ...persona,
-        media: {
-          avatar: persona.media?.avatar ?? null,
-          full: persona.media?.full ?? null,
-          card: persona.media?.card ?? null,
-        },
+        media: cleanMedia(persona.media),
       })),
       personaTemplates: Object.values(PERSONA_TEMPLATES).map((template) => ({
         id: template.id,
@@ -1086,11 +1105,10 @@ export function apply(ctx, config = {}) {
         template: template.id,
         sections,
         roleMd: text(body.roleMd) === '' ? null : text(body.roleMd),
-        // Images live on disk; the card keeps only their names. An edit that
-        // does not mention media keeps what the card already had.
-        media: state.personas[id] === undefined
-          ? cleanMedia(body.media)
-          : cleanMedia(state.personas[id].media ?? body.media),
+        // Images live on disk; the card keeps only their names. A re-save that
+        // carries no media keeps what the card already had, so the two blocks
+        // merge and an explicitly null slot still clears.
+        media: mergeMedia(state.personas[id]?.media, body.media),
       }
       state.personas = { ...state.personas, [id]: persona }
       await persist()
