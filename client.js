@@ -341,6 +341,16 @@ window.__ModuleLoader__.load({
 .wd-tree-hint{font-size:11.5px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .wd-tree-body{margin-top:8px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
+.wd-media{display:flex;gap:12px;flex-wrap:wrap;padding:10px 0;
+  border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
+.wd-media-slot{display:flex;flex-direction:column;gap:6px}
+.wd-media-preview{width:84px;height:84px;border-radius:10px;overflow:hidden;display:flex;
+  align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.08));
+  border:1px dashed var(--dsw-alias-border-l2,rgba(128,128,128,.28))}
+.wd-media-preview img{width:100%;height:100%;object-fit:cover}
+.wd-media-empty{font-size:11px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));text-align:center;padding:4px}
+.wd-media-actions{display:flex;gap:6px}
+.wd-avatar{width:22px;height:22px;border-radius:999px;object-fit:cover;flex:0 0 auto}
 .wd-tree-group{display:flex;flex-direction:column;gap:2px;padding:10px 0;
   border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
 .wd-tree-group:first-of-type{border-top:0;padding-top:0}
@@ -393,6 +403,70 @@ window.__ModuleLoader__.load({
   .wd-card{padding:14px}
 }
 `
+
+    /** Where one card's media is served from. */
+    const MEDIA_BASE = '/agent-switch/media'
+
+    /** One upload slot: a preview, a replace button and a clear button. */
+    function MediaSlot({ slot, personaId, persona, t, busy, setNote, onUploaded }) {
+      const [uploading, setUploading] = useState(false)
+      const file = persona?.media?.[slot] ?? null
+      const src = file === null ? null : `${MEDIA_BASE}/${personaId}/${slot}/${file}`
+      const label = t(`media${slot[0].toUpperCase()}${slot.slice(1)}`)
+      const read = (input) => {
+        const picked = input.files?.[0]
+        if (picked === undefined) return
+        if (picked.size > 2 * 1024 * 1024) {
+          setNote(t('mediaTooBig'))
+          return
+        }
+        const reader = new FileReader()
+        reader.onload = () => {
+          setUploading(true)
+          fetch(`${MEDIA_BASE}/${personaId}/${slot}/${file ?? 'upload'}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ dataUrl: reader.result }),
+          })
+            .then((response) => response.json())
+            .then((payload) => {
+              setUploading(false)
+              if (payload.ok === true && typeof payload.file === 'string') onUploaded(payload.file)
+              else setNote(payload.error ?? t('mediaFailed'))
+            })
+            .catch(() => {
+              setUploading(false)
+              setNote(t('mediaFailed'))
+            })
+        }
+        reader.readAsDataURL(picked)
+      }
+      return h('div', { className: 'wd-media-slot' },
+        h('div', { className: 'wd-media-preview' },
+          src === null
+            ? h('span', { className: 'wd-media-empty' }, label)
+            : h('img', { src, alt: label, loading: 'lazy' }),
+        ),
+        h('div', { className: 'wd-media-actions' },
+          h('label', { className: 'wd-btn sm' },
+            uploading ? '…' : t('mediaUpload'),
+            h('input', {
+              type: 'file',
+              accept: 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml',
+              style: { display: 'none' },
+              disabled: busy || uploading,
+              onChange: (event) => { read(event.currentTarget); event.currentTarget.value = '' },
+            }),
+          ),
+          file === null ? null : h('button', {
+            type: 'button',
+            className: 'wd-btn sm',
+            disabled: busy,
+            onClick: () => onUploaded(null),
+          }, t('mediaClear')),
+        ),
+      )
+    }
 
     /** Rough per-turn cost of a text: UTF-8 bytes over ~3.2 bytes per token. */
     const bytesOf = (value) => {
@@ -1006,6 +1080,24 @@ window.__ModuleLoader__.load({
             'aria-label': t('personaName'),
             onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.currentTarget.value }),
           }),
+          h('div', { className: 'wd-media' },
+            ...['avatar', 'full', 'card'].map((slot) => h(MediaSlot, {
+              key: slot,
+              slot,
+              personaId: personaDraft.id,
+              persona: personaDraft,
+              t,
+              busy,
+              setNote,
+              onUploaded: (file) => {
+                const draft = personaDraftRef.current ?? personaDraft
+                const next = { ...draft, media: { ...(draft.media ?? {}), [slot]: file } }
+                personaDraftRef.current = next
+                setPersonaDraft(next)
+              },
+            })),
+          ),
+
           ...['L1', 'L2', 'L3'].map((id) => {
             const specs = template.sections.filter((spec) => (spec.layer ?? 'L1') === id)
             const open = personaOpen[id] === true

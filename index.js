@@ -19,12 +19,15 @@
  *
  * 2026-12-09 起：主人定的长期工作。
  */
-import { mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 /** Cordis plugin name. */
 export const name = 'agent-switch'
+
+/** The live cards the media helper reads; `apply` keeps it in step. */
+let personas = {}
 
 const DEFAULT_PREFIX = '/agent-switch'
 const STATE_VERSION = 3
@@ -440,6 +443,110 @@ function firstProseLine(source) {
   return ''
 }
 
+/**
+ * Where one card's media lives: <DSH_HOME>/agent-switch/media/<persona-id>/.
+ *
+ * @param {string} personaId - the card's id.
+ * @returns {string} the directory.
+ */
+function mediaRoot(personaId) {
+  return join(dshHome(), 'agent-switch', 'media', idOf(personaId))
+}
+
+/** The extension a data URL carries, or '' when it is not a known image. */
+function dataUrlType(dataUrl) {
+  const match = /^data:(image\/[a-z+.-]+);base64,/.exec(dataUrl)
+  if (match === null) return ''
+  const subtype = match[1].slice('image/'.length).split(';')[0]
+  for (const [ext, type] of Object.entries(MEDIA_TYPES)) {
+    if (type === `image/${subtype}`) return ext
+  }
+  return subtype === 'svg+xml' ? '.svg' : ''
+}
+
+/** The file name one card's slot currently points at, or null. */
+function mediaFileOf(personaId, slot) {
+  const persona = personas[personaId]
+  return persona?.media?.[slot] ?? null
+}
+
+/**
+ * Store one card's image and record its name.
+ *
+ * @param {string} personaId - the card's id.
+ * @param {string} slot - one of MEDIA_SLOTS.
+ * @param {string} dataUrl - the image as a data URL.
+ * @returns {Promise<{ status?: number, error?: string, file?: string }>} the outcome.
+ */
+const MEDIA_MAX_BYTES = 2 * 1024 * 1024
+
+async function storeMedia(personaId, slot, dataUrl) {
+  const extension = dataUrlType(dataUrl)
+  if (extension === '') return { status: 400, error: 'only png, jpeg, webp, gif, avif or svg' }
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+  let body
+  try {
+    body = Buffer.from(base64, 'base64')
+  } catch {
+    return { status: 400, error: 'unreadable image data' }
+  }
+  if (body.length === 0) return { status: 400, error: 'empty image' }
+  if (body.length > MEDIA_MAX_BYTES) {
+    return { status: 413, error: `image is over ${Math.round(MEDIA_MAX_BYTES / 1024 / 1024)} MB` }
+  }
+  const root = mediaRoot(personaId)
+  const file = `${slot}${extension}`
+  await mkdir(root, { recursive: true })
+  const target = join(root, file)
+  await writeFile(target, body)
+  // One file per slot: whatever the card pointed at before is gone. The caller
+  // owns the state, so this only reports what it wrote and what it replaced.
+  const replaced = mediaFileOf(personaId, slot)
+  if (replaced !== null && replaced !== file) {
+    try {
+      await rm(join(root, replaced))
+    } catch {
+      /* the old file is already gone */
+    }
+  }
+  return { file, replaced }
+}
+
+/** One card's image ceiling; the route refuses more than this. */
+
+/** One media slot: a file name inside the persona's media directory. */
+const MEDIA_SLOTS = ['avatar', 'full', 'card']
+
+/** Image types the media route serves, with the content type each one gets. */
+const MEDIA_TYPES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.svg': 'image/svg+xml',
+}
+
+/**
+ * Recover one card's media block.
+ *
+ * Only file names survive: the directory is owned by this plugin, so a stored
+ * value can name a file and nothing else.
+ *
+ * @param {unknown} raw - the stored media block.
+ * @returns {Record<string, string | null>} a detached block.
+ */
+function cleanMedia(raw) {
+  const source = raw !== null && typeof raw === 'object' ? raw : {}
+  const out = {}
+  for (const slot of MEDIA_SLOTS) {
+    const value = text(source[slot])
+    out[slot] = value === '' ? null : value
+  }
+  return out
+}
+
 /** One stored persona card, recovered defensively. */
 function cleanPersona(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -463,6 +570,7 @@ function cleanPersona(raw) {
     template: template.id,
     sections,
     roleMd: roleMd === '' ? null : roleMd,
+    media: cleanMedia(raw.media),
   }
 }
 
@@ -694,6 +802,9 @@ export function apply(ctx, config = {}) {
   }
 
   // ── Hand-made presets: register with the preset registry ──────────────────
+  /** The live cards, so the module-level media helper can read one. */
+  personas = state.personas
+
   /** @type {Map<string, () => Promise<void>>} preset id → disposer. */
   const registered = new Map()
   /** @type {Map<string, () => void>} session id → persona section disposer. */
@@ -836,7 +947,14 @@ export function apply(ctx, config = {}) {
       permissionPresets: permissions.options,
       permissionDefault: permissions.defaultPreset ?? null,
       myPresets: Object.values(state.presets),
-      personas: Object.values(state.personas),
+      personas: Object.values(state.personas).map((persona) => ({
+        ...persona,
+        media: {
+          avatar: persona.media?.avatar ?? null,
+          full: persona.media?.full ?? null,
+          card: persona.media?.card ?? null,
+        },
+      })),
       personaTemplates: Object.values(PERSONA_TEMPLATES).map((template) => ({
         id: template.id,
         name: template.name,
@@ -968,6 +1086,11 @@ export function apply(ctx, config = {}) {
         template: template.id,
         sections,
         roleMd: text(body.roleMd) === '' ? null : text(body.roleMd),
+        // Images live on disk; the card keeps only their names. An edit that
+        // does not mention media keeps what the card already had.
+        media: state.personas[id] === undefined
+          ? cleanMedia(body.media)
+          : cleanMedia(state.personas[id].media ?? body.media),
       }
       state.personas = { ...state.personas, [id]: persona }
       await persist()
@@ -1252,6 +1375,83 @@ function autoBindRules() {
     })
   })
 
+  /**
+   * Serve (or store) one card's media file.
+   *
+   * The persona id names a state entry and the file name must already be in it,
+   * so a request can only reach a file this plugin stored. `GET` reads, `POST`
+   * with a JSON body carrying `dataUrl` writes and records the name.
+   *
+   * @param {import('node:http').IncomingMessage} req - the request.
+   * @param {import('node:http').ServerResponse} res - the response.
+   * @param {string} rest - the path after /media/.
+   * @returns {Promise<void>} settles once the answer is written.
+   */
+  const serveMedia = async (req, res, rest) => {
+    const parts = rest.split('/').filter((part) => part !== '')
+    if (parts.length !== 3) {
+      sendJson(res, 404, { ok: false, error: 'not found' })
+      return
+    }
+    const [personaId, slot, fileName] = parts.map((part) => idOf(decodeURIComponent(part)) || part)
+    if (!MEDIA_SLOTS.includes(slot)) {
+      sendJson(res, 404, { ok: false, error: 'unknown media slot' })
+      return
+    }
+    await ready
+    const persona = state.personas[personaId]
+    if (persona === undefined) {
+      sendJson(res, 404, { ok: false, error: 'unknown persona' })
+      return
+    }
+    const root = mediaRoot(personaId)
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      // Only a name the card already carries is served.
+      if (persona.media?.[slot] !== fileName) {
+        sendJson(res, 404, { ok: false, error: 'not found' })
+        return
+      }
+      const file = join(root, fileName)
+      try {
+        const info = await stat(file)
+        if (!info.isFile()) throw new Error('not a file')
+        const body = await readFile(file)
+        const type = MEDIA_TYPES[fileName.slice(fileName.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream'
+        res.writeHead(200, {
+          'content-type': type,
+          'cache-control': 'no-cache',
+          'content-length': info.size,
+        })
+        res.end(req.method === 'HEAD' ? undefined : body)
+      } catch {
+        sendJson(res, 404, { ok: false, error: 'not found' })
+      }
+      return
+    }
+    if (req.method === 'POST') {
+      let body
+      try {
+        body = await readJsonBody(req)
+      } catch (error) {
+        sendJson(res, 400, { ok: false, error: error?.message ?? 'invalid body' })
+        return
+      }
+      const dataUrl = text(body.dataUrl)
+      const stored = await storeMedia(personaId, slot, dataUrl)
+      if (stored.error !== undefined) {
+        sendJson(res, stored.status, { ok: false, error: stored.error })
+        return
+      }
+      // The card keeps the name; the file lives on disk.
+      persona.media = { ...(persona.media ?? {}), [slot]: stored.file }
+      await persist()
+      sendJson(res, 200, { ok: true, file: stored.file, media: persona.media })
+      return
+    }
+    res.writeHead(405, { allow: 'GET, HEAD, POST' })
+    res.end()
+  }
+
   // ── The settings page's small API ────────────────────────────────────────
   ctx.inject(['webServer'], (scoped) => {
     const webServer = scoped.get('webServer')
@@ -1261,6 +1461,13 @@ function autoBindRules() {
         void (async () => {
           const url = new URL(req.url ?? '/', 'http://localhost')
           const tail = url.pathname.slice(prefix.length)
+          // /media/<persona-id>/<slot>/<file> serves one card's image; the
+          // persona id and the file name both come from the state file, and the
+          // path is checked against the media directory before anything is read.
+          if (tail.startsWith('/media/')) {
+            await serveMedia(req, res, tail.slice('/media/'.length))
+            return
+          }
           if (tail !== '' && tail !== '/' && tail !== '/api') {
             sendJson(res, 404, { ok: false, error: 'not found' })
             return
