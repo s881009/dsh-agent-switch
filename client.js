@@ -41,6 +41,18 @@ window.__ModuleLoader__.load({
       tabWorkspace: '工作区',
       tabPresets: '预设管理',
       tabPersona: '人设卡',
+      tabMarket: '模板市场',
+      marketHint: '随插件发布的只读模板：看全文 → 导入成人设卡。改内容就升版本，旧版本留在 git 里。',
+      marketImport: '导入',
+      marketPreview: '预览',
+      marketBack: '返回列表',
+      marketEmpty: '市场目录是空的。',
+      marketAuthor: '作者',
+      marketVersion: '版本',
+      marketLicense: '许可',
+      marketImported: '已导入',
+      marketOverwrite: '已覆盖同名卡',
+      marketNote: '导入后是一张普通卡，随便改；来源会记在卡上。',
       fieldPersona: '人设卡',
       fieldAutoBind: '自动认人',
       autoBindHint: '开：新会话按工作区绑到对应 agent（dsh-auto-bind 的规则表）。约 +0~50 token/轮。',
@@ -146,6 +158,18 @@ window.__ModuleLoader__.load({
       tabWorkspace: 'Workspaces',
       tabPresets: 'Presets',
       tabPersona: 'Persona',
+      tabMarket: 'Market',
+      marketHint: 'Read-only templates shipped with the plugin: preview the full text, then import it as a persona card.',
+      marketImport: 'Import',
+      marketPreview: 'Preview',
+      marketBack: 'Back to the list',
+      marketEmpty: 'The market directory is empty.',
+      marketAuthor: 'Author',
+      marketVersion: 'Version',
+      marketLicense: 'License',
+      marketImported: 'Imported',
+      marketOverwrite: 'Replaced the card of the same name',
+      marketNote: 'An imported card is an ordinary card — edit it freely; its source is recorded on the card.',
       fieldPersona: 'Persona',
       fieldAutoBind: 'Auto-bind',
       autoBindHint: 'On: a new session binds to the agent its directory names (dsh-auto-bind rules). Roughly +0-50 tokens per turn.',
@@ -538,6 +562,9 @@ window.__ModuleLoader__.load({
       const [personaOpen, setPersonaOpen] = useState({})
       /** The draft the layer buttons read: one object every handler sees current. */
       const personaDraftRef = useRef(null)
+      /** Market tab state: the entry being previewed, and the list snapshot. */
+      const [marketPreview, setMarketPreview] = useState(null)
+      const [marketList, setMarketList] = useState(null)
 
       const load = useCallback(async () => {
         setStatus('loading')
@@ -1073,6 +1100,167 @@ window.__ModuleLoader__.load({
         ),
       ]
 
+      // ── tab: template market ──────────────────────────────────────────────
+      // A read-only view of the bundled market: list → full-text preview →
+      // import. The list is fetched once per visit; the preview is client-side.
+      const marketEntries = marketList === null ? [] : marketList
+      const importedIds = new Set(
+        personas.filter((persona) => persona.market !== null && persona.market !== undefined)
+          .map((persona) => persona.market.marketId),
+      )
+      const loadMarket = useCallback(async () => {
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'list-market' }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
+          setMarketList(Array.isArray(payload.market) ? payload.market : [])
+        } catch (failure) {
+          setNote(String(failure?.message ?? failure))
+          setMarketList([])
+        }
+      }, [])
+
+      // Fetch the market when its tab opens, or when it has never been loaded.
+      useEffect(() => {
+        if (tab === 'market' && marketList === null) void loadMarket()
+      }, [tab, marketList, loadMarket])
+
+      const marketBanner = (item) => {
+        const entry = item.entry
+        const imported = importedIds.has(entry.marketId)
+        return h('article', { key: item.file, className: 'wd-banner' },
+          h('div', { className: 'wd-banner-head' },
+            h(Icon, { name: 'persona', size: 15 }),
+            h('span', { className: 'wd-banner-name', title: entry.name }, entry.name || entry.marketId),
+            h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px' } },
+              h('button', {
+                type: 'button',
+                className: 'wd-btn sm',
+                disabled: busy,
+                onClick: () => setMarketPreview(item),
+              }, t('marketPreview')),
+              h('button', {
+                type: 'button',
+                className: 'wd-btn sm',
+                disabled: busy || imported,
+                title: imported ? t('marketImported') : t('marketNote'),
+                onClick: () => {
+                  void post({ action: 'import-market', marketId: entry.marketId }).then((ok) => {
+                    if (ok) setNote(t('marketImported'))
+                  })
+                },
+              }, t('marketImport')),
+            ),
+          ),
+          h('div', { className: 'wd-banner-desc' }, entry.hint || entry.description || '—'),
+          h('div', { className: 'wd-banner-foot' },
+            h('span', { className: 'wd-tag on' }, entry.tag || templateById(entry.template)?.name || entry.template),
+            h('span', { className: 'wd-tag' }, `v${entry.version}`),
+            entry.author === '' ? null : h('span', { className: 'wd-tag' }, `${t('marketAuthor')}：${entry.author}`),
+            h('span', { className: 'wd-tag' }, entry.license),
+            imported ? h('span', { className: 'wd-tag' }, t('marketImported')) : null,
+          ),
+        )
+      }
+
+      const marketPreviewPane = marketPreview === null ? null : (() => {
+        const entry = marketPreview.entry
+        const template = templateById(entry.template)
+        const specs = template.sections.filter((spec) => entry.sections?.[spec.key] !== undefined)
+        const used = specs.reduce((sum, spec) => sum + (entry.sections?.[spec.key]?.text?.length ?? 0), 0)
+        const always = specs
+          .filter((spec) => entry.sections?.[spec.key]?.on === true)
+          .map((spec) => entry.sections?.[spec.key]?.text ?? '')
+          .join('')
+        return h('section', { className: 'wd-card' },
+          h('div', { className: 'wd-card-head' },
+            h('div', null,
+              h('div', { className: 'wd-card-title' }, `${entry.name}（v${entry.version}）`),
+              h('div', { className: 'wd-card-hint' }, entry.hint || entry.description || ''),
+            ),
+            h('div', { className: 'wd-meter' }, `${used} 字 · 常驻 ${always.length} 字 · ≈${tokensOf(always)} token/轮`),
+          ),
+          h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' } },
+            h('span', { className: 'wd-tag on' }, entry.tag || template.name),
+            h('span', { className: 'wd-tag' }, `v${entry.version}`),
+            entry.author === '' ? null : h('span', { className: 'wd-tag' }, `${t('marketAuthor')}：${entry.author}`),
+            h('span', { className: 'wd-tag' }, entry.license),
+            h('span', { className: 'wd-tag' }, entry.file),
+          ),
+          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+            specs.map((spec) => {
+              const section = entry.sections[spec.key]
+              return h('div', { key: spec.key },
+                h('div', { className: 'wd-field-label' },
+                  `${spec.label}${section.on === true ? '' : '（默认关）'}`),
+                h('div', {
+                  style: {
+                    whiteSpace: 'pre-wrap',
+                    fontSize: '12.5px',
+                    lineHeight: 1.7,
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.08))',
+                    wordBreak: 'break-word',
+                  },
+                }, section.text),
+              )
+            }),
+          ),
+          h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px' } },
+            h('button', {
+              type: 'button',
+              className: 'wd-btn',
+              disabled: busy,
+              onClick: () => setMarketPreview(null),
+            }, t('marketBack')),
+            h('button', {
+              type: 'button',
+              className: 'wd-btn primary',
+              disabled: busy || importedIds.has(entry.marketId),
+              title: importedIds.has(entry.marketId) ? t('marketImported') : t('marketNote'),
+              onClick: () => {
+                void post({ action: 'import-market', marketId: entry.marketId }).then((ok) => {
+                  if (ok) {
+                    setNote(t('marketImported'))
+                    setMarketPreview(null)
+                  }
+                })
+              },
+            }, t('marketImport')),
+          ),
+        )
+      })()
+
+      const marketTab = [
+        h('section', { key: 'market-list', className: 'wd-card' },
+          h('div', { className: 'wd-card-head' },
+            h('div', null,
+              h('div', { className: 'wd-card-title' }, t('tabMarket')),
+              h('div', { className: 'wd-card-hint' }, t('marketHint')),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'wd-btn sm',
+              disabled: busy,
+              onClick: () => void loadMarket(),
+            }, t('refresh')),
+          ),
+          marketList === null
+            ? h('div', { className: 'wd-empty' }, t('loading'))
+            : marketEntries.length === 0
+              ? h('div', { className: 'wd-empty' }, t('marketEmpty'))
+              : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+                  marketEntries.map((item) => marketBanner(item)),
+                ),
+        ),
+        marketPreviewPane,
+      ]
+
       // The list's first group starts open so the tree is not a wall of arrows.
       if (templateList.length > 0 && personaOpen[templateList[0].id] === undefined) {
         setPersonaOpen({ ...personaOpen, [templateList[0].id]: true })
@@ -1378,12 +1566,21 @@ window.__ModuleLoader__.load({
             'aria-selected': tab === 'persona' ? 'true' : 'false',
             onClick: () => setTab('persona'),
           }, t('tabPersona')),
+          h('button', {
+            type: 'button',
+            role: 'tab',
+            className: 'wd-tab',
+            'aria-selected': tab === 'market' ? 'true' : 'false',
+            onClick: () => setTab('market'),
+          }, t('tabMarket')),
         ),
         tab === 'workspace'
           ? workspaceTab
           : tab === 'presets'
             ? [...presetTab, editor ?? null]
-            : [...personaTab, personaEditor],
+            : tab === 'market'
+              ? marketTab
+              : [...personaTab, personaEditor],
       )
     }
 

@@ -20,6 +20,7 @@
  * 2026-12-09 起：主人定的长期工作。
  */
 import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -280,6 +281,13 @@ const PERSONA_TEMPLATES = {
     sections: ['identity', 'persona', 'speech', 'lore', 'scene', 'bounds'],
   },
 }
+
+/**
+ * The bundled template-market directory. Templates ship inside the plugin
+ * package, so the market is a read-only view of files that are already here:
+ * no network, no hosting, nothing to keep in sync.
+ */
+const MARKET_DIR = join(dirname(fileURLToPath(import.meta.url)), 'market')
 
 /** The full section list a template offers, with its own default switch. */
 function sectionsOf(template) {
@@ -600,6 +608,13 @@ function cleanPersona(raw) {
     sections,
     roleMd: roleMd === '' ? null : roleMd,
     media: cleanMedia(raw.media),
+    // Where the card came from, when it came from the template market.
+    market: raw.market !== null && typeof raw.market === 'object' ? {
+      marketId: idOf(raw.market.marketId),
+      version: text(raw.market.version) || '',
+      file: text(raw.market.file),
+      importedAt: text(raw.market.importedAt),
+    } : null,
   }
 }
 
@@ -720,6 +735,73 @@ function serializeState(state) {
     presets: { ...state.presets },
     personas: { ...state.personas },
   }
+}
+
+/**
+ * One template-market entry, recovered defensively.
+ *
+ * A market file is a persona card plus market metadata (id, version, author,
+ * license, tag). The card fields go through the same `cleanPersona` a saved
+ * card goes through, so a market file cannot smuggle a section past the table.
+ *
+ * @param {unknown} raw - parsed JSON of one market file.
+ * @returns {object|null} the entry, or null when it is not usable.
+ */
+function cleanMarketEntry(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const persona = cleanPersona(raw)
+  if (persona === null) return null
+  return {
+    ...persona,
+    marketId: idOf(raw.marketId ?? raw.id) || persona.id,
+    version: text(raw.version) || '0.0.0',
+    author: text(raw.author).slice(0, 60),
+    license: text(raw.license).slice(0, 40) || 'MIT',
+    tag: text(raw.tag).slice(0, 40),
+    hint: text(raw.hint).slice(0, 200),
+  }
+}
+
+/**
+ * List the bundled market: every usable `market/*.json`, newest version first.
+ *
+ * A file that fails to parse is skipped with a log line, never fatal — the
+ * market page shows what is usable and the bad file does not take the page
+ * with it.
+ *
+ * @returns {Promise<object[]>} entries, each `{ entry, file }`.
+ */
+async function listMarket() {
+  let names
+  try {
+    names = await readdir(MARKET_DIR)
+  } catch {
+    return []
+  }
+  const entries = []
+  for (const file of names.sort()) {
+    if (!file.endsWith('.json')) continue
+    let raw
+    try {
+      raw = JSON.parse(await readFile(join(MARKET_DIR, file), 'utf8'))
+    } catch (error) {
+      continue // a bad file is skipped, not fatal
+    }
+    const entry = cleanMarketEntry(raw)
+    if (entry === null) continue
+    entries.push({ entry, file })
+  }
+  // Newest version first, so the list opens with what was published last.
+  const compare = (a, b) => {
+    const va = a.entry.version.split('.').map((part) => Number.parseInt(part, 10) || 0)
+    const vb = b.entry.version.split('.').map((part) => Number.parseInt(part, 10) || 0)
+    for (let i = 0; i < 3; i += 1) {
+      const diff = (vb[i] ?? 0) - (va[i] ?? 0)
+      if (diff !== 0) return diff
+    }
+    return a.entry.marketId.localeCompare(b.entry.marketId)
+  }
+  return entries.sort(compare)
 }
 
 /**
@@ -1190,6 +1272,54 @@ export function apply(ctx, config = {}) {
       state.personas = { ...state.personas, [personaId]: persona }
       await persist()
       return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'list-market') {
+      // Read-only view of the bundled market: the client sends nothing but the
+      // action name, and the answer carries every entry with its sections.
+      const entries = await listMarket()
+      return { status: 200, payload: { ok: true, market: entries } }
+    }
+
+    if (action === 'import-market') {
+      const wanted = text(body.marketId)
+      if (wanted === '') return { status: 400, payload: { ok: false, error: 'missing marketId' } }
+      const entries = await listMarket()
+      const found = entries.find((item) => item.entry.marketId === wanted)
+      if (found === undefined) {
+        return { status: 404, payload: { ok: false, error: `unknown market entry: ${wanted}` } }
+      }
+      const source = found.entry
+      // The card keeps the market's own id; a collision with an existing card is
+      // the market id's problem to resolve, so the import says which one wins.
+      const personaId = idOf(source.id) || idOf(source.marketId)
+      const persona = {
+        id: personaId,
+        name: source.name,
+        description: source.description,
+        template: source.template,
+        sections: { ...source.sections },
+        roleMd: null,
+        media: {},
+        // Where this card came from: the market file and its version, so the
+        // page can show it and a later re-import can compare.
+        market: {
+          marketId: source.marketId,
+          version: source.version,
+          file: found.file,
+          importedAt: new Date().toISOString(),
+        },
+      }
+      const replaced = state.personas[personaId] !== undefined
+      state.personas = { ...state.personas, [personaId]: persona }
+      await persist()
+      const answer = await snapshot()
+      return {
+        status: 200,
+        payload: replaced
+          ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自模板市场 ${source.marketId} v${source.version}）` }
+          : answer,
+      }
     }
 
     if (action === 'set-deployment-default') {
