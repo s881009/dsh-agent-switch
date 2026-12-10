@@ -50,6 +50,13 @@ window.__ModuleLoader__.load({
       personaEdit: '编辑人设卡',
       personaEmpty: '还没有人设卡。',
       personaGroupEmpty: '这一类还没有卡。',
+      mediaAvatar: '头像',
+      mediaFull: '全身立绘',
+      mediaCard: '角色卡图',
+      mediaUpload: '换一张',
+      mediaClear: '清除',
+      mediaFailed: '图传不上去',
+      mediaTooBig: '图超过 2 MB',
       layerNoSection: '这一层还没有段。',
       personaName: '名字',
       personaNamePlaceholder: '例如：瑶光 / 编译器老教授',
@@ -145,6 +152,13 @@ window.__ModuleLoader__.load({
       personaEdit: 'Edit persona',
       personaEmpty: 'No persona yet.',
       personaGroupEmpty: 'No card in this group yet.',
+      mediaAvatar: 'Avatar',
+      mediaFull: 'Full body',
+      mediaCard: 'Card art',
+      mediaUpload: 'Replace',
+      mediaClear: 'Clear',
+      mediaFailed: 'The image could not be uploaded',
+      mediaTooBig: 'The image is over 2 MB',
       layerNoSection: 'No section in this layer yet.',
       personaName: 'Name',
       personaNamePlaceholder: 'e.g. Yaoguang / Compiler professor',
@@ -897,9 +911,20 @@ window.__ModuleLoader__.load({
           ?? template.sections[0]
         const brief = persona.sections?.[firstOn?.key]?.text ?? ''
         const bound = rows.filter((row) => row.persona === persona.id).map((row) => row.title || row.path)
+        const avatar = persona.media?.avatar === null || persona.media?.avatar === undefined
+          ? null
+          : `${MEDIA_BASE}/${persona.id}/avatar/${persona.media.avatar}`
         return h('article', { key: `${persona.id}:${String(index)}`, className: 'wd-banner' },
           h('div', { className: 'wd-banner-head' },
-            h(Icon, { name: 'persona', size: 15 }),
+            avatar === null
+              ? h(Icon, { name: 'persona', size: 15 })
+              : h('img', {
+                  className: 'wd-avatar',
+                  src: avatar,
+                  alt: '',
+                  loading: 'lazy',
+                  onError: (event) => { event.currentTarget.style.display = 'none' },
+                }),
             h('span', { className: 'wd-banner-name', title: persona.name }, persona.name || persona.id),
           ),
           h('div', { className: 'wd-banner-desc' }, brief === '' ? '—' : brief),
