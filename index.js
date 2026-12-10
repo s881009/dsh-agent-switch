@@ -27,6 +27,13 @@ import { dirname, join } from 'node:path'
 /** Cordis plugin name. */
 export const name = 'agent-switch'
 
+/**
+ * Service dependencies. `skills` is declared so the host plane hands this
+ * plugin a context that can see the skill registry — without it `ctx.get('skills')`
+ * returns undefined and the workspace-tidy skill never registers.
+ */
+export const inject = ['skills']
+
 /** The live cards the media helper reads; `apply` keeps it in step. */
 let personas = {}
 
@@ -1107,6 +1114,15 @@ export function apply(ctx, config = {}) {
   const personaDisposers = new Map()
   /** Session id → the workspace-tidy section disposer, same ownership as personas. */
   const tidyDisposers = new Map()
+  /**
+   * Session ids whose workspace has the tidy switch on but whose section has
+   * not been registered yet. The section is registered at the first
+   * `agent/pre-step`, not at `agent/created`: a section registered during
+   * creation lands in a layer the first assembly has already read, so it
+   * never shows up. pre-step runs after the services are live and before the
+   * prompt is assembled, which is the earliest point that still makes it in.
+   */
+  const tidyPending = new Set()
 
   /**
    * Register one stored preset with the registry.
@@ -1794,28 +1810,13 @@ function autoBindRules() {
         }
       }
 
-      // The tidy switch injects the workspace-tidy skill's rules into this
-      // session's system prompt, so "tidy this workspace" is always at hand.
-      // Same ownership as the persona: this agent's context only.
+      // The tidy switch marks the session; the section itself is registered
+      // at the first agent/pre-step (see tidyPending above) — a section
+      // registered during creation lands in a layer the first assembly has
+      // already read, so it never shows up.
       if (entry.tidy === true) {
-        try {
-          const source = await readFile(join(SKILLS_DIR, TIDY_SKILL_NAME, 'SKILL.md'), 'utf8')
-          const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source)
-          const body = match === null ? source : match[2].trim()
-          const dispose = agent.ctx.effect(
-            () => agent.ctx.systemPrompt.section({
-              name: 'agent-switch:workspace-tidy',
-              // After the persona, before runtime context.
-              order: 7,
-              text: () => body,
-            }),
-            'agent-switch.tidy',
-          )
-          tidyDisposers.set(agent.session.id, dispose)
-          ctx.logger?.info?.(`[agent-switch] ${directory} → workspace-tidy skill injected`)
-        } catch (error) {
-          ctx.logger?.warn?.(`[agent-switch] tidy skill was not applied: ${error?.message ?? error}`)
-        }
+        tidyPending.add(agent.session.id)
+        ctx.logger?.info?.(`[agent-switch] ${directory} → tidy pending (section at first pre-step)`)
       }
 
       if (entry.agentPreset !== null) {
@@ -1852,8 +1853,38 @@ function autoBindRules() {
     }
   }, { global: true })
 
+  // The tidy section is registered here, at the first pre-step of a session
+  // whose workspace has the switch on: services are live and the prompt has
+  // not been assembled yet, so the section makes it into the first call.
+  ctx.on('agent/pre-step', async ({ agent }, next) => {
+    const id = agent?.session?.id
+    if (id !== undefined && tidyPending.has(id)) {
+      tidyPending.delete(id)
+      try {
+        const source = await readFile(join(SKILLS_DIR, TIDY_SKILL_NAME, 'SKILL.md'), 'utf8')
+        const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source)
+        const body = match === null ? source : match[2].trim()
+        const dispose = agent.ctx.effect(
+          () => agent.ctx.systemPrompt.section({
+            name: 'agent-switch:workspace-tidy',
+            // After the persona, before runtime context.
+            order: 7,
+            text: () => body,
+          }),
+          'agent-switch.tidy',
+        )
+        tidyDisposers.set(id, dispose)
+        ctx.logger?.info?.(`[agent-switch] session ${id} → workspace-tidy section registered at pre-step`)
+      } catch (error) {
+        ctx.logger?.warn?.(`[agent-switch] tidy skill was not applied: ${error?.message ?? error}`)
+      }
+    }
+    return next()
+  }, { global: true })
+
   ctx.on('agent/disposed', ({ agent }) => {
     const id = agent?.session?.id
+    if (id !== undefined) tidyPending.delete(id)
     for (const map of [personaDisposers, tidyDisposers]) {
       const dispose = id === undefined ? undefined : map.get(id)
       if (dispose === undefined) continue
