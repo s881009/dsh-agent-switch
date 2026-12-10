@@ -55,6 +55,7 @@ window.__ModuleLoader__.load({
       mediaCard: '角色卡图',
       mediaAnim: '透明动画',
       mediaLive2d: 'Live2D',
+      mediaFiles: '个文件',
       mediaUpload: '换一张',
       mediaClear: '清除',
       mediaFailed: '图传不上去',
@@ -159,6 +160,7 @@ window.__ModuleLoader__.load({
       mediaCard: 'Card art',
       mediaAnim: 'Transparent motion',
       mediaLive2d: 'Live2D',
+      mediaFiles: 'files',
       mediaUpload: 'Replace',
       mediaClear: 'Clear',
       mediaFailed: 'The image could not be uploaded',
@@ -366,6 +368,8 @@ window.__ModuleLoader__.load({
   align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.08));
   border:1px dashed var(--dsw-alias-border-l2,rgba(128,128,128,.28))}
 .wd-media-preview img{width:100%;height:100%;object-fit:cover}
+.wd-media-folder{font-size:11px;text-align:center;padding:4px;word-break:break-all;
+  color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
 .wd-media-empty{font-size:11px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));text-align:center;padding:4px}
 .wd-media-actions{display:flex;gap:6px}
 .wd-avatar{width:22px;height:22px;border-radius:999px;object-fit:cover;flex:0 0 auto}
@@ -463,7 +467,9 @@ window.__ModuleLoader__.load({
         h('div', { className: 'wd-media-preview' },
           src === null
             ? h('span', { className: 'wd-media-empty' }, label)
-            : slot === 'anim'
+            : slot === 'live2d'
+              ? h('span', { className: 'wd-media-folder' }, file === null ? label : `${file} · ${t('mediaFiles')}`)
+              : slot === 'anim'
               ? h('video', {
                   src,
                   muted: true,

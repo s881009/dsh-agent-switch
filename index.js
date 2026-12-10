@@ -495,27 +495,33 @@ async function storeMedia(personaId, slot, dataUrl) {
     return { status: 413, error: `image is over ${Math.round(MEDIA_MAX_BYTES / 1024 / 1024)} MB` }
   }
   const root = mediaRoot(personaId)
-  const file = `${slot}${extension}`
-  await mkdir(root, { recursive: true })
-  const target = join(root, file)
+  const directory = DIRECTORY_SLOTS.has(slot)
+  const existing = mediaFileOf(personaId, slot)
+  const folder = directory ? (existing ?? `${slot}-${Date.now().toString(36)}`) : ''
+  const file = directory ? join(folder, `${slot}${extension}`) : `${slot}${extension}`
+  const target = directory ? join(root, folder, `${slot}${extension}`) : join(root, file)
+  await mkdir(dirname(target), { recursive: true })
   await writeFile(target, body)
   // One file per slot: whatever the card pointed at before is gone. The caller
   // owns the state, so this only reports what it wrote and what it replaced.
   const replaced = mediaFileOf(personaId, slot)
-  if (replaced !== null && replaced !== file) {
+  if (replaced !== null && replaced !== (directory ? folder : file)) {
     try {
-      await rm(join(root, replaced))
+      await rm(join(root, replaced), { recursive: directory, force: true })
     } catch {
       /* the old file is already gone */
     }
   }
-  return { file, replaced }
+  return { file: directory ? folder : file, replaced }
 }
 
 /** One card's image ceiling; the route refuses more than this. */
 
 /** One media slot: a file name inside the persona's media directory. */
 const MEDIA_SLOTS = ['avatar', 'full', 'card', 'anim', 'live2d']
+
+/** Slots that hold a directory of files rather than one image. */
+const DIRECTORY_SLOTS = new Set(['live2d'])
 
 /** Image types the media route serves, with the content type each one gets. */
 const MEDIA_TYPES = {
@@ -1431,12 +1437,20 @@ function autoBindRules() {
     }
     const root = mediaRoot(personaId)
     if (req.method === 'GET' || req.method === 'HEAD') {
-      // Only a name the card already carries is served.
-      if (persona.media?.[slot] !== fileName) {
+      // A directory slot serves whatever lives under its folder; a still slot
+      // serves only the name the card carries.
+      const directory = DIRECTORY_SLOTS.has(slot)
+      if (!directory && persona.media?.[slot] !== fileName) {
         sendJson(res, 404, { ok: false, error: 'not found' })
         return
       }
-      const file = join(root, fileName)
+      const file = directory ? join(root, persona.media[slot] ?? '', fileName) : join(root, fileName)
+      // The file must stay inside the card's own directory.
+      const resolved = await realpath(file).catch(() => '')
+      if (directory && (resolved === '' || !resolved.startsWith(await realpath(root)))) {
+        sendJson(res, 404, { ok: false, error: 'not found' })
+        return
+      }
       try {
         const info = await stat(file)
         if (!info.isFile()) throw new Error('not a file')
