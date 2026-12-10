@@ -52,6 +52,20 @@ DSH 的默认模型、默认预设、权限都是**全局一个**：给所有工
 
 写法见 `market/README.md`。首批示例卡：ICU 护理助手（专业领域）、瑶光（角色扮演）。
 
+### 外部源导入（0.7 起）
+
+市场页签下面多了一个「外部源导入」区，吃三种源：
+
+| 源 | 怎么给 | 映射到 |
+| --- | --- | --- |
+| SillyTavern 角色卡（V1/V2/V3） | 粘贴 JSON，或选 `.json` 文件；**嵌卡的 PNG** 也读（tEXt `chara`/`ccv3`） | 角色扮演模板 |
+| Agent Skills `SKILL.md` | 粘贴正文，或选 `.md`/`.txt` 文件 | 专业领域模板 |
+
+- **映射规则写死在插件里**：角色卡的 description→身份与外形、personality→性格与关系、mes_example→说话方式、scenario→开场处境、first_mes→背景故事（默认关）；SKILL.md 的 description→角色与资历、正文→知道什么/表达风格/背景故事。改规则 = 改 `mapExternalSource` = 发版。
+- **装前预览**：解析后先显示映射结果（每段正文、默认开关、来源标记），确认才存卡。
+- **来源标记**：卡上带 `source`（kind/spec/creator/version/license/importedAt），和市场卡的 `market` 标记并存。
+- 同名卡导入覆盖并提示。
+
 ## 人设卡：为什么分段、为什么有预算
 
 人设卡是**每轮都要重新发**的东西，所以它得算钱：

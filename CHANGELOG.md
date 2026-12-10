@@ -1,3 +1,19 @@
+## 0.7.0 — 2026-12-10
+
+- **外部源导入**：模板市场页签加「外部源导入」区。三个源：
+  - **SillyTavern 角色卡**（V1 平铺 / V2/V3 嵌在 `data` 里）：JSON 粘贴或选 `.json` 文件；
+    嵌了卡的 **PNG** 也能读（tEXt chunk `chara` / `ccv3`，base64）。
+  - **Agent Skills**（`SKILL.md`）：frontmatter 的 name/description 必填，正文进卡片；
+    选 `.md`/`.txt` 文件或粘贴。
+- **映射规则**（写死在插件里，改规则 = 发版）：
+  - 角色卡 → 角色扮演模板：description→身份与外形、personality→性格与关系、
+    mes_example→说话方式、scenario→开场处境、first_mes→背景故事（默认关）。
+  - SKILL.md → 专业领域模板：description→角色与资历、正文→知道什么/表达风格/背景故事。
+- **装前预览**：解析后先显示映射结果（每段正文、默认开关、来源标记），确认才存卡。
+- **来源标记**：卡上带 `source`（kind/spec/creator/version/license/importedAt），
+  与市场卡的 `market` 标记并存不冲突。
+- 同名卡导入覆盖并提示。
+
 ## 0.6.0 — 2026-12-10
 
 - **模板市场**：新增「模板市场」页签。市场是插件自带的 `market/*.json` 目录——

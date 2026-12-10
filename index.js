@@ -451,6 +451,174 @@ function firstProseLine(source) {
   return ''
 }
 
+// ── 外部源导入（0.7）：SillyTavern 角色卡 V2/V3 + Agent Skills SKILL.md ──────
+//
+// 两个外部源都映射成一张人设卡：字段对得上就搬，对不上的留在 source 里，
+// 不静默丢。映射规则写死在这两个函数里，改规则 = 改这里 = 发版。
+
+/**
+ * Parse a SillyTavern character card (V1 flat, V2/V3 nested under `data`).
+ *
+ * V2 wraps the V1 fields in `{ spec: 'chara_card_v2', data: { … } }`; V3 does
+ * the same with `chara_card_v3`. A card without `spec` is V1 and its fields
+ * sit at the top level. Both shapes come out of the same function.
+ *
+ * @param {unknown} raw - parsed JSON of the card file.
+ * @returns {{ name: string, description: string, personality: string, scenario: string, firstMes: string, mesExample: string, tags: string[], creator: string, version: string, spec: string }|null} the card, or null when unusable.
+ */
+function parseTavernCard(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const nested = raw.data !== null && typeof raw.data === 'object' ? raw.data : raw
+  const name = text(nested.name)
+  if (name === '') return null
+  const tags = Array.isArray(nested.tags) ? nested.tags.map(text).filter((tag) => tag !== '').slice(0, 12) : []
+  return {
+    name: name.slice(0, 60),
+    description: text(nested.description),
+    personality: text(nested.personality),
+    scenario: text(nested.scenario),
+    firstMes: text(nested.first_mes),
+    mesExample: text(nested.mes_example),
+    tags,
+    creator: text(nested.creator),
+    version: text(nested.character_version),
+    spec: text(raw.spec) || 'chara_card_v1',
+  }
+}
+
+/**
+ * Read a character card embedded in a PNG's tEXt chunks.
+ *
+ * The spec puts the JSON in a `chara` chunk (base64, V2) or a `ccv3` chunk
+ * (base64, V3); some older cards carry it plain in `chara`. A PNG is a series
+ * of chunks, each `length(4) type(4) data(length) crc(4)`; only the tEXt/iTXt
+ * chunks matter and only the ones named above.
+ *
+ * @param {Buffer} bytes - the whole PNG file.
+ * @returns {object|null} the parsed card, or null when none is embedded.
+ */
+function parseTavernPng(bytes) {
+  if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47) return null
+  let offset = 8
+  /** @type {Record<string, string>} */
+  const chunks = {}
+  while (offset + 8 <= bytes.length) {
+    const length = bytes.readUInt32BE(offset)
+    const type = bytes.slice(offset + 4, offset + 8).toString('latin1')
+    const dataStart = offset + 8
+    if (dataStart + length > bytes.length) break
+    if (type === 'tEXt' || type === 'iTXt' || type === 'zTXt') {
+      // tEXt: keyword\0text; iTXt/zTXt carry compression we do not decode here.
+      const data = bytes.slice(dataStart, dataStart + length)
+      if (type === 'tEXt') {
+        const zero = data.indexOf(0)
+        if (zero > 0) chunks[data.slice(0, zero).toString('latin1')] = data.slice(zero + 1).toString('utf8')
+      }
+    }
+    offset = dataStart + length + 4
+  }
+  for (const key of ['chara', 'ccv3']) {
+    const value = chunks[key]
+    if (value === undefined) continue
+    try {
+      const decoded = Buffer.from(value, 'base64').toString('utf8')
+      return JSON.parse(decoded)
+    } catch {
+      // a chunk that is not base64 JSON is skipped; the next key may still work
+    }
+  }
+  return null
+}
+
+/**
+ * Parse an Agent Skills SKILL.md: YAML frontmatter plus the Markdown body.
+ *
+ * Frontmatter keys follow the spec: `name` and `description` are required,
+ * `license`/`compatibility`/`metadata`/`allowed-tools` are optional. The body
+ * is the instruction text a client would load.
+ *
+ * @param {string} source - the SKILL.md text.
+ * @returns {{ name: string, description: string, license: string, body: string }|null} the skill, or null when unusable.
+ */
+function parseSkillDocument(source) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source)
+  if (match === null) return null
+  const front = match[1]
+  const body = match[2].trim()
+  /** @type {Record<string, string>} */
+  const meta = {}
+  let currentKey = ''
+  for (const line of front.split(/\r?\n/)) {
+    const at = line.indexOf(':')
+    if (at <= 0) {
+      // a continuation line of the previous key's value
+      if (currentKey !== '' && line.startsWith('  ')) meta[currentKey] += `\n${line.trim()}`
+      continue
+    }
+    const key = line.slice(0, at).trim()
+    let value = line.slice(at + 1).trim()
+    if (value.startsWith('"') && value.endsWith('"') && value.length > 2) value = value.slice(1, -1)
+    if (value.startsWith("'") && value.endsWith("'") && value.length > 2) value = value.slice(1, -1)
+    meta[key] = value
+    currentKey = value === '' ? key : ''
+  }
+  const name = text(meta.name)
+  const description = text(meta.description)
+  if (name === '' || description === '') return null
+  return {
+    name: name.slice(0, 60),
+    description: description.slice(0, 1024),
+    license: text(meta.license),
+    body: body.slice(0, 12000),
+  }
+}
+
+/**
+ * Map one external source onto the persona-card shape.
+ *
+ * Every mapping lands in a known section key; a source field with no home
+ * stays in `source` so the preview can show what was dropped. The template is
+ * chosen by what the card is: a tavern card with roleplay fields becomes a
+ * cosplay card, a skill document becomes an expert card.
+ *
+ * @param {{ kind: string, card?: object, skill?: object }} parsed - the parsed source.
+ * @returns {{ name: string, description: string, template: string, sections: Record<string, { on: boolean, text: string }>, source: object }} the card draft.
+ */
+function mapExternalSource(parsed) {
+  if (parsed.kind === 'tavern') {
+    const card = parsed.card
+    const sections = {}
+    const source = { kind: 'tavern', spec: card.spec, creator: card.creator, version: card.version, tags: card.tags }
+    if (card.description !== '') sections.identity = { on: true, text: card.description.slice(0, 800) }
+    if (card.personality !== '') sections.persona = { on: true, text: card.personality.slice(0, 500) }
+    const speech = [card.mesExample].filter((part) => part !== '').join('\n\n')
+    if (speech !== '') sections.speech = { on: true, text: speech.slice(0, 500) }
+    if (card.scenario !== '') sections.scene = { on: true, text: card.scenario.slice(0, 200) }
+    if (card.firstMes !== '') sections.lore = { on: false, text: card.firstMes.slice(0, 1500) }
+    source.dropped = Object.entries(card)
+      .filter(([key]) => !['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'tags', 'creator', 'character_version', 'spec', 'data', 'spec_version', 'creator_notes', 'system_prompt', 'post_history_instructions', 'alternate_greetings', 'character_book', 'extensions'].includes(key))
+      .map(([key]) => key)
+    return { name: card.name, description: card.description.slice(0, 200), template: 'cosplay', sections, source }
+  }
+  // kind === 'skill'
+  const skill = parsed.skill
+  const sections = {
+    role: { on: true, text: skill.description.slice(0, 300) },
+    knowledge: { on: true, text: skill.body.slice(0, 300) },
+    voice: { on: true, text: skill.body.slice(0, 300) },
+  }
+  // The body is the whole instruction; put it where a card can carry it and
+  // keep the rest out of the always-on budget.
+  sections.lore = { on: false, text: skill.body.slice(0, 1500) }
+  return {
+    name: skill.name,
+    description: skill.description.slice(0, 200),
+    template: 'expert',
+    sections,
+    source: { kind: 'skill', license: skill.license, bodyChars: skill.body.length },
+  }
+}
+
 /**
  * Where one card's media lives: <DSH_HOME>/agent-switch/media/<persona-id>/.
  *
@@ -614,6 +782,17 @@ function cleanPersona(raw) {
       version: text(raw.market.version) || '',
       file: text(raw.market.file),
       importedAt: text(raw.market.importedAt),
+    } : null,
+    // Where an externally imported card came from (tavern / skill); the market
+    // cards keep `market` instead, so a card carries at most one.
+    source: raw.source !== null && typeof raw.source === 'object' ? {
+      kind: text(raw.source.kind),
+      spec: text(raw.source.spec),
+      creator: text(raw.source.creator),
+      version: text(raw.source.version),
+      license: text(raw.source.license),
+      bodyChars: Number(raw.source.bodyChars) || 0,
+      importedAt: text(raw.source.importedAt),
     } : null,
   }
 }
@@ -1318,6 +1497,124 @@ export function apply(ctx, config = {}) {
         status: 200,
         payload: replaced
           ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自模板市场 ${source.marketId} v${source.version}）` }
+          : answer,
+      }
+    }
+
+    if (action === 'parse-external') {
+      // Parse an external source without saving: the client sends the raw
+      // text (JSON / SKILL.md) or a base64 PNG, and gets the mapped card
+      // draft back for the preview. Nothing is persisted here.
+      const kind = text(body.kind)
+      const payload = body.payload
+      let parsed = null
+      if (kind === 'tavern-json' || kind === 'skill') {
+        if (typeof payload !== 'string' || payload === '') {
+          return { status: 400, payload: { ok: false, error: 'missing payload' } }
+        }
+        if (kind === 'tavern-json') {
+          let raw
+          try {
+            raw = JSON.parse(payload)
+          } catch (error) {
+            return { status: 400, payload: { ok: false, error: `invalid JSON: ${error?.message ?? error}` } }
+          }
+          const card = parseTavernCard(raw)
+          if (card === null) return { status: 400, payload: { ok: false, error: 'no name field in the card' } }
+          parsed = { kind: 'tavern', card }
+        } else {
+          const skill = parseSkillDocument(payload)
+          if (skill === null) {
+            return { status: 400, payload: { ok: false, error: 'SKILL.md needs a name and a description in its frontmatter' } }
+          }
+          parsed = { kind: 'skill', skill }
+        }
+      } else if (kind === 'tavern-png') {
+        if (typeof payload !== 'string' || payload === '') {
+          return { status: 400, payload: { ok: false, error: 'missing payload' } }
+        }
+        let bytes
+        try {
+          bytes = Buffer.from(payload, 'base64')
+        } catch {
+          return { status: 400, payload: { ok: false, error: 'payload is not base64' } }
+        }
+        const raw = parseTavernPng(bytes)
+        if (raw === null) {
+          return { status: 400, payload: { ok: false, error: 'no character card embedded in this PNG (looked for chara / ccv3 chunks)' } }
+        }
+        const card = parseTavernCard(raw)
+        if (card === null) return { status: 400, payload: { ok: false, error: 'embedded card has no name field' } }
+        parsed = { kind: 'tavern', card }
+      } else {
+        return { status: 400, payload: { ok: false, error: `unknown source kind: ${kind}` } }
+      }
+      const draft = mapExternalSource(parsed)
+      return { status: 200, payload: { ok: true, draft } }
+    }
+
+    if (action === 'import-external') {
+      // Same parse as `parse-external`, then save. The card carries a `source`
+      // marker so the page can show where it came from.
+      const kind = text(body.kind)
+      const payload = body.payload
+      let parsed = null
+      if (kind === 'tavern-json' || kind === 'skill') {
+        if (typeof payload !== 'string' || payload === '') {
+          return { status: 400, payload: { ok: false, error: 'missing payload' } }
+        }
+        if (kind === 'tavern-json') {
+          let raw
+          try {
+            raw = JSON.parse(payload)
+          } catch (error) {
+            return { status: 400, payload: { ok: false, error: `invalid JSON: ${error?.message ?? error}` } }
+          }
+          const card = parseTavernCard(raw)
+          if (card === null) return { status: 400, payload: { ok: false, error: 'no name field in the card' } }
+          parsed = { kind: 'tavern', card }
+        } else {
+          const skill = parseSkillDocument(payload)
+          if (skill === null) {
+            return { status: 400, payload: { ok: false, error: 'SKILL.md needs a name and a description in its frontmatter' } }
+          }
+          parsed = { kind: 'skill', skill }
+        }
+      } else if (kind === 'tavern-png') {
+        if (typeof payload !== 'string' || payload === '') {
+          return { status: 400, payload: { ok: false, error: 'missing payload' } }
+        }
+        const bytes = Buffer.from(payload, 'base64')
+        const raw = parseTavernPng(bytes)
+        if (raw === null) {
+          return { status: 400, payload: { ok: false, error: 'no character card embedded in this PNG' } }
+        }
+        const card = parseTavernCard(raw)
+        if (card === null) return { status: 400, payload: { ok: false, error: 'embedded card has no name field' } }
+        parsed = { kind: 'tavern', card }
+      } else {
+        return { status: 400, payload: { ok: false, error: `unknown source kind: ${kind}` } }
+      }
+      const draft = mapExternalSource(parsed)
+      const personaId = idOf(body.id) || idOf(draft.name) || `ext-${Date.now().toString(36)}`
+      const persona = {
+        id: personaId,
+        name: draft.name,
+        description: draft.description,
+        template: draft.template,
+        sections: draft.sections,
+        roleMd: null,
+        media: {},
+        source: { ...draft.source, importedAt: new Date().toISOString() },
+      }
+      const replaced = state.personas[personaId] !== undefined
+      state.personas = { ...state.personas, [personaId]: persona }
+      await persist()
+      const answer = await snapshot()
+      return {
+        status: 200,
+        payload: replaced
+          ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自 ${draft.source.kind}）` }
           : answer,
       }
     }

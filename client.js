@@ -53,6 +53,17 @@ window.__ModuleLoader__.load({
       marketImported: '已导入',
       marketOverwrite: '已覆盖同名卡',
       marketNote: '导入后是一张普通卡，随便改；来源会记在卡上。',
+      extTitle: '外部源导入',
+      extHint: '粘贴角色卡 JSON（SillyTavern V2/V3）、SKILL.md，或选一张嵌了角色卡的 PNG。解析 → 预览 → 确认导入。',
+      extPastePlaceholder: '粘贴角色卡 JSON 或 SKILL.md 正文…',
+      extParse: '解析',
+      extPickFile: '选文件',
+      extPreviewTitle: '解析结果（映射成人设卡）',
+      extDefaultOff: '默认关',
+      extImport: '导入成人设卡',
+      extImported: '外部源已导成人设卡',
+      extKind_tavern: '角色卡',
+      extKind_skill: '技能文档',
       fieldPersona: '人设卡',
       fieldAutoBind: '自动认人',
       autoBindHint: '开：新会话按工作区绑到对应 agent（dsh-auto-bind 的规则表）。约 +0~50 token/轮。',
@@ -170,6 +181,17 @@ window.__ModuleLoader__.load({
       marketImported: 'Imported',
       marketOverwrite: 'Replaced the card of the same name',
       marketNote: 'An imported card is an ordinary card — edit it freely; its source is recorded on the card.',
+      extTitle: 'External sources',
+      extHint: 'Paste a character card JSON (SillyTavern V2/V3) or a SKILL.md, or pick a PNG with an embedded card. Parse → preview → confirm.',
+      extPastePlaceholder: 'Paste a character card JSON or a SKILL.md…',
+      extParse: 'Parse',
+      extPickFile: 'Pick file',
+      extPreviewTitle: 'Parsed result (mapped to a persona card)',
+      extDefaultOff: 'off by default',
+      extImport: 'Import as persona card',
+      extImported: 'External source imported as a persona card',
+      extKind_tavern: 'Character card',
+      extKind_skill: 'Skill document',
       fieldPersona: 'Persona',
       fieldAutoBind: 'Auto-bind',
       autoBindHint: 'On: a new session binds to the agent its directory names (dsh-auto-bind rules). Roughly +0-50 tokens per turn.',
@@ -565,6 +587,12 @@ window.__ModuleLoader__.load({
       /** Market tab state: the entry being previewed, and the list snapshot. */
       const [marketPreview, setMarketPreview] = useState(null)
       const [marketList, setMarketList] = useState(null)
+      /** External-source import state: pasted text, the parsed draft, and the last error. */
+      const [externalText, setExternalText] = useState('')
+      const [externalDraft, setExternalDraft] = useState(null)
+      const [externalError, setExternalError] = useState('')
+      /** The kind the last parse used; the import sends the same kind back. */
+      const [externalKind, setExternalKind] = useState('tavern-json')
 
       const load = useCallback(async () => {
         setStatus('loading')
@@ -609,6 +637,25 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (tab === 'market' && marketList === null) void loadMarket()
       }, [tab, marketList, loadMarket])
+
+      /** Parse one external source through the host and keep the draft. */
+      const parseExternal = useCallback(async (kind, payload) => {
+        setExternalError('')
+        setExternalKind(kind)
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'parse-external', kind, payload }),
+          })
+          const result = await response.json().catch(() => ({}))
+          if (!response.ok || result.ok === false) throw new Error(result.error || `HTTP ${response.status}`)
+          setExternalDraft(result.draft)
+        } catch (failure) {
+          setExternalDraft(null)
+          setExternalError(String(failure?.message ?? failure))
+        }
+      }, [])
 
       useEffect(() => {
         let live = true
@@ -976,6 +1023,14 @@ window.__ModuleLoader__.load({
       // ── tab: persona cards ────────────────────────────────────────────────
       const templateList = Array.isArray(data?.personaTemplates) ? data.personaTemplates : []
       const templateById = (id) => templateList.find((item) => item.id === id) ?? templateList[0] ?? { id: 'minimal', name: '极简', total: 120, sections: [] }
+      /** The label a section key gets in the editor tree and the external preview. */
+      const sectionLabelOf = (key) => {
+        for (const template of templateList) {
+          const spec = template.sections?.find((item) => item.key === key)
+          if (spec !== undefined) return spec.label
+        }
+        return key
+      }
 
       const personaBanner = (persona, index) => {
         const template = templateById(persona.template)
@@ -1243,6 +1298,124 @@ window.__ModuleLoader__.load({
         )
       })()
 
+      // ── tab: template market — external source import ───────────────────
+      // Paste a character card JSON / SKILL.md, or pick a PNG with an embedded
+      // card; the host parses and maps it, the preview shows the draft card,
+      // and confirming saves it. Hooks live at the top of the component; this
+      // block only reads them.
+      const externalImportPane = (() => {
+        const draft = externalDraft
+        const filePick = (event) => {
+          const file = event.currentTarget.files?.[0]
+          if (file === undefined) return
+          const reader = new FileReader()
+          reader.onload = () => {
+            const text = String(reader.result ?? '')
+            if (file.name.endsWith('.png')) {
+              // base64 without the data: prefix
+              const base64 = text.slice(text.indexOf(',') + 1)
+              void parseExternal('tavern-png', base64)
+            } else if (file.name.endsWith('.md') || file.name.endsWith('.txt')) {
+              void parseExternal('skill', text)
+            } else {
+              void parseExternal('tavern-json', text)
+            }
+          }
+          reader.readAsDataURL(file)
+        }
+        return h('section', { key: 'market-external', className: 'wd-card' },
+          h('div', { className: 'wd-card-head' },
+            h('div', null,
+              h('div', { className: 'wd-card-title' }, t('extTitle')),
+              h('div', { className: 'wd-card-hint' }, t('extHint')),
+            ),
+          ),
+          h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
+            h('textarea', {
+              className: 'wd-input',
+              style: { minHeight: '72px', flex: '1 1 260px', fontFamily: 'monospace', fontSize: '12px' },
+              placeholder: t('extPastePlaceholder'),
+              value: externalText,
+              'aria-label': t('extPastePlaceholder'),
+              onChange: (event) => setExternalText(event.currentTarget.value),
+            }),
+            h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+              h('button', {
+                type: 'button',
+                className: 'wd-btn',
+                disabled: busy || externalText.trim() === '',
+                onClick: () => {
+                  const trimmed = externalText.trim()
+                  // A line starting with `---` is a SKILL.md; anything else
+                  // that parses as JSON is a card; otherwise let the host say.
+                  const kind = trimmed.startsWith('---') ? 'skill' : 'tavern-json'
+                  void parseExternal(kind, trimmed)
+                },
+              }, t('extParse')),
+              h('label', { className: 'wd-btn', style: { cursor: 'pointer' } },
+                t('extPickFile'),
+                h('input', {
+                  type: 'file',
+                  accept: '.json,.md,.txt,.png',
+                  style: { display: 'none' },
+                  onChange: filePick,
+                }),
+              ),
+            ),
+          ),
+          externalError === '' ? null : h('div', { className: 'wd-foot', style: { color: '#e5484d' } }, externalError),
+          draft === null ? null : h('div', { style: { marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' } },
+            h('div', { className: 'wd-card-title', style: { fontSize: '13px' } }, t('extPreviewTitle')),
+            h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+              h('span', { className: 'wd-tag on' }, draft.name),
+              h('span', { className: 'wd-tag' }, t(`extKind_${draft.source.kind}`) ?? draft.source.kind),
+              draft.source.spec ? h('span', { className: 'wd-tag' }, draft.source.spec) : null,
+              draft.source.creator ? h('span', { className: 'wd-tag' }, `${t('marketAuthor')}：${draft.source.creator}`) : null,
+              draft.source.license ? h('span', { className: 'wd-tag' }, draft.source.license) : null,
+            ),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+              Object.entries(draft.sections).map(([key, section]) =>
+                h('div', { key },
+                  h('div', { className: 'wd-field-label' },
+                    `${sectionLabelOf(key)}${section.on === true ? '' : `（${t('extDefaultOff')}）`}`),
+                  h('div', {
+                    style: {
+                      whiteSpace: 'pre-wrap', fontSize: '12px', lineHeight: 1.6, padding: '6px 9px',
+                      borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.08))',
+                      maxHeight: '160px', overflowY: 'auto', wordBreak: 'break-word',
+                    },
+                  }, section.text),
+                ),
+              ),
+            ),
+            h('div', { style: { display: 'flex', gap: '8px' } },
+              h('button', {
+                type: 'button',
+                className: 'wd-btn primary',
+                disabled: busy,
+                onClick: () => {
+                  // The kind the parse used is the kind the import uses; a PNG
+                  // came in as base64 and goes back the same way.
+                  void post({ action: 'import-external', kind: externalKind, payload: externalText, id: draft.name }).then((ok) => {
+                    if (ok) {
+                      setNote(t('extImported'))
+                      setExternalDraft(null)
+                      setExternalText('')
+                    }
+                  })
+                },
+              }, t('extImport')),
+              h('button', {
+                type: 'button',
+                className: 'wd-btn',
+                disabled: busy,
+                onClick: () => setExternalDraft(null),
+              }, t('cancel')),
+            ),
+          ),
+        )
+      })()
+
       const marketTab = [
         h('section', { key: 'market-list', className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
@@ -1266,6 +1439,7 @@ window.__ModuleLoader__.load({
                 ),
         ),
         marketPreviewPane,
+        externalImportPane,
       ]
 
       // The list's first group starts open so the tree is not a wall of arrows.
