@@ -595,8 +595,10 @@ function mapExternalSource(parsed) {
     if (speech !== '') sections.speech = { on: true, text: speech.slice(0, 500) }
     if (card.scenario !== '') sections.scene = { on: true, text: card.scenario.slice(0, 200) }
     if (card.firstMes !== '') sections.lore = { on: false, text: card.firstMes.slice(0, 1500) }
+    // parseTavernCard already renamed the fields to camelCase, so the drop
+    // list checks the renamed keys plus the raw ones a V1 card carries.
     source.dropped = Object.entries(card)
-      .filter(([key]) => !['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'tags', 'creator', 'character_version', 'spec', 'data', 'spec_version', 'creator_notes', 'system_prompt', 'post_history_instructions', 'alternate_greetings', 'character_book', 'extensions'].includes(key))
+      .filter(([key]) => !['name', 'description', 'personality', 'scenario', 'firstMes', 'mesExample', 'tags', 'creator', 'version', 'spec', 'data', 'spec_version', 'creator_notes', 'system_prompt', 'post_history_instructions', 'alternate_greetings', 'character_book', 'extensions'].includes(key))
       .map(([key]) => key)
     return { name: card.name, description: card.description.slice(0, 200), template: 'cosplay', sections, source }
   }
@@ -1596,6 +1598,8 @@ export function apply(ctx, config = {}) {
         return { status: 400, payload: { ok: false, error: `unknown source kind: ${kind}` } }
       }
       const draft = mapExternalSource(parsed)
+      // idOf strips non-ASCII, so a Chinese card name yields ''; fall back to
+      // the timestamp id instead of letting the name through un-normalized.
       const personaId = idOf(body.id) || idOf(draft.name) || `ext-${Date.now().toString(36)}`
       const persona = {
         id: personaId,
