@@ -585,6 +585,31 @@ window.__ModuleLoader__.load({
         void load()
       }, [load])
 
+      // ── template market hooks ─────────────────────────────────────────────
+      // Both hooks must live above the `loading`/`failed` early returns further
+      // down: a hook that appears after them changes the hook count between
+      // renders, which React rejects (error #310).
+      const loadMarket = useCallback(async () => {
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'list-market' }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
+          setMarketList(Array.isArray(payload.market) ? payload.market : [])
+        } catch (failure) {
+          setNote(String(failure?.message ?? failure))
+          setMarketList([])
+        }
+      }, [])
+
+      // Fetch the market when its tab opens, or when it has never been loaded.
+      useEffect(() => {
+        if (tab === 'market' && marketList === null) void loadMarket()
+      }, [tab, marketList, loadMarket])
+
       useEffect(() => {
         let live = true
         let remote
@@ -1103,31 +1128,13 @@ window.__ModuleLoader__.load({
       // ── tab: template market ──────────────────────────────────────────────
       // A read-only view of the bundled market: list → full-text preview →
       // import. The list is fetched once per visit; the preview is client-side.
+      // (loadMarket and its effect live near the top of the component, above
+      // the early returns — see the "template market hooks" block there.)
       const marketEntries = marketList === null ? [] : marketList
       const importedIds = new Set(
         personas.filter((persona) => persona.market !== null && persona.market !== undefined)
           .map((persona) => persona.market.marketId),
       )
-      const loadMarket = useCallback(async () => {
-        try {
-          const response = await fetch(API, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'list-market' }),
-          })
-          const payload = await response.json().catch(() => ({}))
-          if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
-          setMarketList(Array.isArray(payload.market) ? payload.market : [])
-        } catch (failure) {
-          setNote(String(failure?.message ?? failure))
-          setMarketList([])
-        }
-      }, [])
-
-      // Fetch the market when its tab opens, or when it has never been loaded.
-      useEffect(() => {
-        if (tab === 'market' && marketList === null) void loadMarket()
-      }, [tab, marketList, loadMarket])
 
       const marketBanner = (item) => {
         const entry = item.entry
