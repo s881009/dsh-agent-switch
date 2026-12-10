@@ -958,6 +958,7 @@ window.__ModuleLoader__.load({
                   name: persona.name ?? '',
                   template: persona.template ?? 'minimal',
                   sections: { ...(persona.sections ?? {}) },
+                  media: { ...(persona.media ?? {}) },
                 }),
               }, t('edit')),
               h('button', {
