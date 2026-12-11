@@ -670,6 +670,8 @@ function mediaFileOf(personaId, slot) {
  * @returns {Promise<{ status?: number, error?: string, file?: string }>} the outcome.
  */
 const MEDIA_MAX_BYTES = 2 * 1024 * 1024
+/** One Live2D model file: textures and moc3 run bigger than a slot image. */
+const LIVE2D_MAX_FILE_BYTES = 16 * 1024 * 1024
 
 async function storeMedia(personaId, slot, dataUrl) {
   const extension = dataUrlType(dataUrl)
@@ -726,6 +728,14 @@ const MEDIA_TYPES = {
   // Transparent motion: webm carries alpha, apng animates, gif is the fallback.
   '.webm': 'video/webm',
   '.apng': 'image/apng',
+  // Live2D model files (a directory slot serves these by relative path).
+  '.moc3': 'application/octet-stream',
+  '.pmx': 'application/octet-stream',
+  '.json': 'application/json',
+  '.physics3.json': 'application/json',
+  '.motion3.json': 'application/json',
+  '.exp3.json': 'application/json',
+  '.model3.json': 'application/json',
 }
 
 /**
@@ -1575,6 +1585,109 @@ export function apply(ctx, config = {}) {
           ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自 ${requested}）` }
           : answer,
       }
+    }
+
+    if (action === 'save-live2d') {
+      // Store a Live2D model folder for one card. The client sends the files
+      // it picked (a directory upload carries a relative path per file); the
+      // host writes them under <media>/<card>/live2d-<stamp>/ keeping the
+      // relative structure, and the card records the folder name. Paths are
+      // checked against the folder root so nothing escapes it.
+      const personaId = idOf(body.id)
+      if (personaId === '' || state.personas[personaId] === undefined) {
+        return { status: 404, payload: { ok: false, error: 'unknown persona' } }
+      }
+      const files = Array.isArray(body.files) ? body.files : []
+      if (files.length === 0) return { status: 400, payload: { ok: false, error: 'no files' } }
+      const root = mediaRoot(personaId)
+      const folder = `live2d-${Date.now().toString(36)}`
+      const folderRoot = join(root, folder)
+      const written = []
+      for (const file of files) {
+        if (file === null || typeof file !== 'object') continue
+        const rel = text(file.path).replace(/^\/+/, '')
+        if (rel === '' || rel.includes('..')) continue
+        const dataUrl = text(file.dataUrl)
+        // A model folder carries more than images: the entry and motion files
+        // are JSON, the rig is .moc3/.pmx. The data: prefix is still required
+        // (it is what the client sends), but the extension whitelist follows
+        // the file's own extension, not the image types.
+        const dotAt = rel.lastIndexOf('.')
+        const extension = dotAt < 0 ? '' : rel.slice(dotAt).toLowerCase()
+        const allowed = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.moc3', '.pmx', '.json', '.physical']
+        if (!allowed.includes(extension) && !extension.endsWith('.json')) continue
+        if (!dataUrl.startsWith('data:')) continue
+        let bytes
+        try {
+          bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
+        } catch {
+          continue
+        }
+        if (bytes.length === 0 || bytes.length > LIVE2D_MAX_FILE_BYTES) continue
+        const target = join(folderRoot, rel)
+        // The resolved path must stay inside the folder.
+        const resolved = join(folderRoot, rel)
+        if (!resolved.startsWith(folderRoot + '/') && resolved !== folderRoot) continue
+        await mkdir(dirname(target), { recursive: true })
+        await writeFile(target, bytes)
+        written.push(rel)
+      }
+      if (written.length === 0) return { status: 400, payload: { ok: false, error: 'no usable files' } }
+      // The old folder goes: a card carries one Live2D model at a time.
+      const previous = state.personas[personaId].media?.live2d
+      if (previous !== null && previous !== undefined && previous !== folder) {
+        try {
+          await rm(join(root, previous), { recursive: true, force: true })
+        } catch {
+          /* already gone */
+        }
+      }
+      const persona = state.personas[personaId]
+      persona.media = { ...(persona.media ?? {}), live2d: folder }
+      await persist()
+      const answer = await snapshot()
+      return { status: 200, payload: { ...answer, live2dFiles: written } }
+    }
+
+    if (action === 'list-live2d') {
+      // Read a card's Live2D model folder: the .model3.json entry plus the
+      // motion/expression groups it declares, so the stage can bind motions
+      // and the editor can show what the model carries.
+      const personaId = idOf(body.id)
+      if (personaId === '' || state.personas[personaId] === undefined) {
+        return { status: 404, payload: { ok: false, error: 'unknown persona' } }
+      }
+      const folder = state.personas[personaId].media?.live2d
+      if (folder === null || folder === undefined || folder === '') {
+        return { status: 200, payload: { ok: true, model: null, files: [] } }
+      }
+      const root = mediaRoot(personaId)
+      const folderRoot = join(root, folder)
+      let files = []
+      try {
+        const walk = async (dir, prefix) => {
+          const entries = await readdir(dir, { withFileTypes: true })
+          for (const entry of entries) {
+            const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
+            if (entry.isDirectory()) await walk(join(dir, entry.name), rel)
+            else files.push(rel)
+          }
+        }
+        await walk(folderRoot, '')
+      } catch {
+        files = []
+      }
+      // The entry file: the first *.model3.json found (shallowest first).
+      const entryFile = files.filter((file) => file.endsWith('.model3.json')).sort((a, b) => a.split('/').length - b.split('/').length)[0] ?? null
+      let model = null
+      if (entryFile !== null) {
+        try {
+          model = JSON.parse(await readFile(join(folderRoot, entryFile), 'utf8'))
+        } catch {
+          model = null
+        }
+      }
+      return { status: 200, payload: { ok: true, model, files, entryFile, folder } }
     }
 
     if (action === 'save-lore') {

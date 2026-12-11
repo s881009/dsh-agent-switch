@@ -82,6 +82,14 @@ window.__ModuleLoader__.load({
       mediaCard: '角色卡图',
       mediaAnim: '透明动画',
       mediaLive2d: 'Live2D',
+      live2dHint: '可选：模型文件夹（.model3.json 入口 + 贴图 + 动作/表情），折叠项',
+      live2dUpload: '上传模型文件夹',
+      live2dEmpty: '还没有模型。选一个 Live2D 模型文件夹上传。',
+      live2dEntry: '入口',
+      live2dFiles: '文件数',
+      live2dNoEntry: '文件夹里没找到 .model3.json 入口',
+      live2dUploaded: '模型已上传',
+      live2dSaveFirst: '先保存卡片再传模型',
       mediaFiles: '个文件',
       mediaUpload: '换一张',
       mediaClear: '清除',
@@ -232,6 +240,14 @@ window.__ModuleLoader__.load({
       mediaCard: 'Card art',
       mediaAnim: 'Transparent motion',
       mediaLive2d: 'Live2D',
+      live2dHint: 'Optional: a model folder (.model3.json entry + textures + motions/expressions), fold-out',
+      live2dUpload: 'Upload model folder',
+      live2dEmpty: 'No model yet. Pick a Live2D model folder to upload.',
+      live2dEntry: 'Entry',
+      live2dFiles: 'Files',
+      live2dNoEntry: 'No .model3.json entry in the folder',
+      live2dUploaded: 'Model uploaded',
+      live2dSaveFirst: 'Save the card first, then upload the model',
       mediaFiles: 'files',
       mediaUpload: 'Replace',
       mediaClear: 'Clear',
@@ -590,6 +606,143 @@ window.__ModuleLoader__.load({
             onClick: () => onUploaded(null),
           }, t('mediaClear')),
         ),
+      )
+    }
+
+    /**
+     * The Live2D fold-out: an optional model folder the card carries.
+     *
+     * Collapsed by default so the five image slots stay the first thing; a
+     * card with a model shows the folder and its entry file, an empty card
+     * shows the upload button. Uploading picks a whole directory (the model
+     * folder), the host stores it under the card's media directory, and the
+     * list comes back from `list-live2d` so the stage can bind motions later.
+     */
+    function Live2dSlot({ personaId, persona, t, busy, setNote, onUploaded }) {
+      const [open, setOpen] = useState(false)
+      const [listing, setListing] = useState(null)
+      const [uploading, setUploading] = useState(false)
+      const folder = persona?.media?.live2d ?? null
+      const label = t('mediaLive2d')
+      const load = async () => {
+        if (personaId === '' || personaId === undefined) return
+        setListing('loading')
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'list-live2d', id: personaId }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          setListing(payload.ok === true ? payload : { ok: false, error: payload.error ?? 'failed' })
+        } catch (failure) {
+          setListing({ ok: false, error: String(failure?.message ?? failure) })
+        }
+      }
+      // A directory upload: every picked file carries its relative path.
+      const readDirectory = (input) => {
+        const picked = Array.from(input.files ?? [])
+        if (picked.length === 0) return
+        if (personaId === '' || personaId === undefined) {
+          setNote(t('live2dSaveFirst'))
+          return
+        }
+        setUploading(true)
+        let pending = picked.length
+        const files = []
+        const finish = () => {
+          pending -= 1
+          if (pending > 0) return
+          fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'save-live2d', id: personaId, files }),
+          })
+            .then((response) => response.json())
+            .then((payload) => {
+              setUploading(false)
+              if (payload.ok === true) {
+                onUploaded(payload.live2dFiles ? folderOf(payload) : null)
+                setNote(t('live2dUploaded'))
+                void load()
+              } else setNote(payload.error ?? t('mediaFailed'))
+            })
+            .catch(() => {
+              setUploading(false)
+              setNote(t('mediaFailed'))
+            })
+        }
+        for (const file of picked) {
+          const reader = new FileReader()
+          reader.onload = () => {
+            files.push({ path: file.webkitRelativePath || file.name, dataUrl: reader.result })
+            finish()
+          }
+          reader.onerror = finish
+          reader.readAsDataURL(file)
+        }
+      }
+      const folderOf = (payload) => (listing !== null && listing.folder !== undefined ? listing.folder : null)
+      return h('div', { className: 'wd-media-slot' },
+        h('button', {
+          type: 'button',
+          className: 'wd-tree-head',
+          'aria-expanded': open ? 'true' : 'false',
+          onClick: () => {
+            const next = !open
+            setOpen(next)
+            if (next && listing === null) void load()
+          },
+        },
+        h('span', { className: 'wd-tree-caret', style: { transform: open ? 'rotate(90deg)' : 'none' } },
+          h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+            h('path', { d: 'M6 3.5 10.5 8 6 12.5' })),
+        ),
+        h('span', { className: 'wd-tree-name' }, label),
+        h('span', { className: 'wd-tree-count' }, folder === null ? '—' : `1`),
+        h('span', { className: 'wd-tree-hint' }, t('live2dHint')),
+        ),
+        open
+          ? h('div', { className: 'wd-tree-body' },
+              h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+                h('label', { className: 'wd-btn sm' },
+                  uploading ? '…' : t('live2dUpload'),
+                  h('input', {
+                    type: 'file',
+                    webkitdirectory: '',
+                    directory: '',
+                    multiple: true,
+                    style: { display: 'none' },
+                    disabled: busy || uploading,
+                    onChange: (event) => { readDirectory(event.currentTarget); event.currentTarget.value = '' },
+                  }),
+                ),
+                folder === null ? null : h('button', {
+                  type: 'button',
+                  className: 'wd-btn sm',
+                  disabled: busy,
+                  onClick: () => onUploaded(null),
+                }, t('mediaClear')),
+              ),
+              folder === null
+                ? h('div', { className: 'wd-empty' }, t('live2dEmpty'))
+                : h('div', { style: { marginTop: '6px' } },
+                    h('div', { className: 'wd-foot' }, `${folder}`),
+                    listing === null || listing === 'loading'
+                      ? h('div', { className: 'wd-empty' }, t('loading'))
+                      : listing.ok === true
+                        ? h('div', { style: { marginTop: '4px' } },
+                            listing.entryFile === null
+                              ? h('div', { className: 'wd-foot' }, t('live2dNoEntry'))
+                              : h('div', { className: 'wd-foot' }, `${t('live2dEntry')}: ${listing.entryFile}`),
+                            Array.isArray(listing.files) && listing.files.length > 0
+                              ? h('div', { className: 'wd-foot' }, `${t('live2dFiles')}: ${listing.files.length}`)
+                              : null,
+                          )
+                        : h('div', { className: 'wd-foot', style: { color: '#e5484d' } }, listing.error ?? 'failed'),
+              ),
+            )
+          : null,
       )
     }
 
@@ -1747,7 +1900,7 @@ window.__ModuleLoader__.load({
             onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.currentTarget.value }),
           }),
           h('div', { className: 'wd-media' },
-            ...['avatar', 'full', 'card', 'anim', 'live2d'].map((slot) => h(MediaSlot, {
+            ...['avatar', 'full', 'card', 'anim'].map((slot) => h(MediaSlot, {
               key: slot,
               slot,
               personaId: personaDraft.id,
@@ -1763,6 +1916,23 @@ window.__ModuleLoader__.load({
               },
             })),
           ),
+
+          // Live2D is an optional fold-out: a model folder the card carries,
+          // uploaded as a directory, listed back with its entry file and the
+          // motion/expression groups it declares.
+          h(Live2dSlot, {
+            personaId: personaDraft.id,
+            persona: personaDraft,
+            t,
+            busy,
+            setNote,
+            onUploaded: (folder) => {
+              const draft = personaDraftRef.current ?? personaDraft
+              const next = { ...draft, media: { ...(draft.media ?? {}), live2d: folder } }
+              personaDraftRef.current = next
+              setPersonaDraft(next)
+            },
+          }),
 
           ...['L1', 'L2', 'L3'].map((id) => {
             const specs = template.sections.filter((spec) => (spec.layer ?? 'L1') === id)
