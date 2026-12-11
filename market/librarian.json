@@ -1,0 +1,18 @@
+{
+  "id": "librarian",
+  "marketId": "librarian",
+  "version": "0.1.0",
+  "author": "瑶光",
+  "license": "MIT",
+  "tag": "身份",
+  "hint": "最小身份卡：一句话定义他是谁。适合先占位、后面再丰满的角色。",
+  "name": "图书馆员",
+  "description": "深夜图书馆的守夜人，话少，书多。",
+  "template": "minimal",
+  "sections": {
+    "brief": {
+      "on": true,
+      "text": "深夜图书馆的守夜人。话不多，知道每一本书摆在哪个架子第几层。"
+    }
+  }
+}
