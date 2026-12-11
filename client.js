@@ -42,6 +42,16 @@ window.__ModuleLoader__.load({
       tabPresets: '预设管理',
       tabPersona: '人设卡',
       tabMarket: '模板市场',
+      tabStage: '舞台',
+      stageTitle: 'Live2D 舞台',
+      stageHint: '加载卡里的 Live2D 模型：走动或固定，几段动作随机循环。脚本从插件自己的 /stage 路由来，不走 CDN。',
+      stageNoCards: '还没有带 Live2D 模型的卡。先在卡编辑器里传一个模型文件夹。',
+      stageNoModel: '这张卡的模型文件夹里没有 .model3.json 入口。',
+      stageWalk: '走动',
+      stageLoadingScripts: '舞台脚本加载中…',
+      stageLoadingModel: '模型加载中…',
+      stageRunning: '舞台上：走动 + 动作随机循环',
+      stageRunningNoMotion: '舞台上：走动（模型没声明动作组，只有 Idle）',
       marketHint: '随插件发布的只读模板：看全文 → 导入成人设卡。改内容就升版本，旧版本留在 git 里。',
       marketImport: '导入',
       marketPreview: '预览',
@@ -53,6 +63,8 @@ window.__ModuleLoader__.load({
       marketImported: '已导入',
       marketOverwrite: '已覆盖同名卡',
       marketNote: '导入后是一张普通卡，随便改；来源会记在卡上。',
+      marketSections: '段',
+      marketScripts: '附带脚本',
       extTitle: '外部源导入',
       extHint: '粘贴角色卡 JSON（SillyTavern V2/V3）、SKILL.md，或选一张嵌了角色卡的 PNG。解析 → 预览 → 确认导入。',
       extPastePlaceholder: '粘贴角色卡 JSON 或 SKILL.md 正文…',
@@ -64,7 +76,7 @@ window.__ModuleLoader__.load({
       extImported: '外部源已导成人设卡',
       extKind_tavern: '角色卡',
       extKind_skill: '技能文档',
-      srcDefaultTitle: '默认源（插件自带）',
+      srcDefaultTitle: '默认模板（插件自带）',
       srcDefaultHint: '三个内置模板，随插件发布——点一个，打开人设卡编辑器，模板已经选好。',
       fieldPersona: '人设卡',
       fieldAutoBind: '自动认人',
@@ -200,6 +212,16 @@ window.__ModuleLoader__.load({
       tabPresets: 'Presets',
       tabPersona: 'Persona',
       tabMarket: 'Market',
+      tabStage: 'Stage',
+      stageTitle: 'Live2D stage',
+      stageHint: 'Load the Live2D model a card carries: walk it or pin it, loop a few motions at random. Scripts come from the plugin\'s own /stage route, not a CDN.',
+      stageNoCards: 'No card with a Live2D model yet. Upload a model folder in the card editor first.',
+      stageNoModel: 'The model folder of this card has no .model3.json entry.',
+      stageWalk: 'Walk',
+      stageLoadingScripts: 'Loading stage scripts…',
+      stageLoadingModel: 'Loading model…',
+      stageRunning: 'On stage: walking + random motion loop',
+      stageRunningNoMotion: 'On stage: walking (the model declares no motion groups, Idle only)',
       marketHint: 'Read-only templates shipped with the plugin: preview the full text, then import it as a persona card.',
       marketImport: 'Import',
       marketPreview: 'Preview',
@@ -211,6 +233,8 @@ window.__ModuleLoader__.load({
       marketImported: 'Imported',
       marketOverwrite: 'Replaced the card of the same name',
       marketNote: 'An imported card is an ordinary card — edit it freely; its source is recorded on the card.',
+      marketSections: 'sections',
+      marketScripts: 'ships scripts',
       extTitle: 'External sources',
       extHint: 'Paste a character card JSON (SillyTavern V2/V3) or a SKILL.md, or pick a PNG with an embedded card. Parse → preview → confirm.',
       extPastePlaceholder: 'Paste a character card JSON or a SKILL.md…',
@@ -222,7 +246,7 @@ window.__ModuleLoader__.load({
       extImported: 'External source imported as a persona card',
       extKind_tavern: 'Character card',
       extKind_skill: 'Skill document',
-      srcDefaultTitle: 'Default source (shipped with the plugin)',
+      srcDefaultTitle: 'Default templates (shipped with the plugin)',
       srcDefaultHint: 'Three built-in templates ship with the plugin — pick one and the persona editor opens with it selected.',
       fieldPersona: 'Persona',
       fieldAutoBind: 'Auto-bind',
@@ -389,7 +413,9 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .wd-page{display:flex;flex-direction:column;gap:16px;width:100%;max-width:900px;box-sizing:border-box;padding:14px 18px 28px;
-  color:var(--dsw-alias-label-primary,inherit);font-family:var(--dsw-font-family,inherit)}
+  color:var(--dsw-alias-label-primary,inherit);font-family:var(--dsw-font-family,inherit);
+  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;
+  max-height:100%;min-height:0}
 .wd-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0}
 .wd-head > div{min-width:0}
 .wd-title{margin:0;font-size:20px;font-weight:650;letter-spacing:.01em}
@@ -491,6 +517,16 @@ window.__ModuleLoader__.load({
 .wd-banner-desc{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));
   display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:38px}
 .wd-banner-foot{display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap}
+.wd-market-card{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:12px;
+  border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.05))}
+.wd-market-head{display:flex;align-items:flex-start;gap:12px}
+.wd-market-avatar{width:56px;height:56px;border-radius:12px;object-fit:cover;flex:0 0 auto}
+.wd-market-avatar-empty{display:flex;align-items:center;justify-content:center;
+  background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,rgba(128,128,128,.9))}
+.wd-market-name{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wd-market-desc{font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wd-market-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .wd-tag{font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;
   background:rgba(128,128,128,.13);color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
 .wd-tag.on{background:var(--dsw-alias-brand-primary,#3b82f6);color:#fff}
@@ -792,6 +828,13 @@ window.__ModuleLoader__.load({
       const [externalError, setExternalError] = useState('')
       /** The kind the last parse used; the import sends the same kind back. */
       const [externalKind, setExternalKind] = useState('tavern-json')
+      /** Stage tab state: the picked card, boot status, the loop's walk flag. */
+      const [stagePicked, setStagePicked] = useState('')
+      const [stageStatus, setStageStatus] = useState('idle')
+      const [stageError, setStageError] = useState('')
+      const [stageWalking, setStageWalking] = useState(true)
+      const stageCanvasRef = useRef(null)
+      const stageRef = useRef(null)
 
       const load = useCallback(async () => {
         setStatus('loading')
@@ -855,6 +898,148 @@ window.__ModuleLoader__.load({
           setExternalError(String(failure?.message ?? failure))
         }
       }, [])
+
+      // ── stage effects ───────────────────────────────────────────────────
+      // The stage's hooks live here, above the loading/failed early returns:
+      // a hook that appears after them changes the hook count between renders
+      // (React #310). The stageTab body below only reads these. `personas` is
+      // derived further down, so the stage reads the list straight from `data`.
+      const stageCards = (Array.isArray(data?.personas) ? data.personas : [])
+        .filter((persona) => persona.media?.live2d !== null && persona.media?.live2d !== undefined)
+
+      // Default the stage to the first card that carries a model.
+      useEffect(() => {
+        if (stagePicked === '' && stageCards.length > 0) setStagePicked(stageCards[0].id)
+      }, [stageCards, stagePicked])
+
+      useEffect(() => {
+        if (tab !== 'stage') return undefined
+        let cancelled = false
+        const loadScript = (src) => new Promise((resolve, reject) => {
+          const existing = document.querySelector(`script[src="${src}"]`)
+          if (existing !== null) { resolve(); return }
+          const script = document.createElement('script')
+          script.src = src
+          script.onload = () => resolve()
+          script.onerror = () => reject(new Error(`failed to load ${src}`))
+          document.head.appendChild(script)
+        })
+        const boot = async () => {
+          setStageStatus('loading')
+          setStageError('')
+          try {
+            // Load order matters: the Cubism cores first (the display plugin
+            // reads window.Live2D and window.Live2DCubismCore at load time),
+            // then pixi, then the display plugin itself. The display bundle
+            // reads process.env.NODE_ENV, which the browser does not have, so
+            // a one-field shim stands in for it.
+            if (typeof window.process === 'undefined') window.process = { env: { NODE_ENV: 'production' } }
+            await loadScript('/agent-switch/stage/live2dcubismcore.min.js')
+            await loadScript('/agent-switch/stage/live2d.min.js')
+            await loadScript('/agent-switch/stage/pixi.min.js')
+            await loadScript('/agent-switch/stage/pixi-live2d-display.min.js')
+            if (cancelled) return
+            const PIXI = window.PIXI
+            const live2d = PIXI.live2d ?? window.PIXI?.live2d
+            if (live2d === undefined || typeof live2d.Live2DModel === 'undefined') {
+              throw new Error('pixi-live2d-display did not register')
+            }
+            const canvas = stageCanvasRef.current
+            if (canvas === null) return
+            const app = new PIXI.Application({ view: canvas, width: 640, height: 400, backgroundAlpha: 0, antialias: true })
+            stageRef.current = { app, PIXI, live2d, model: null, motions: [] }
+            setStageStatus('ready')
+          } catch (failure) {
+            if (!cancelled) {
+              setStageError(String(failure?.message ?? failure))
+              setStageStatus('failed')
+            }
+          }
+        }
+        void boot()
+        return () => { cancelled = true }
+      }, [tab])
+
+      // Load the picked card's model and start the loop.
+      useEffect(() => {
+        if (stageStatus !== 'ready' || stageRef.current === null) return
+        const stage = stageRef.current
+        const card = stageCards.find((persona) => persona.id === stagePicked)
+        if (card === undefined || card.media?.live2d === null || card.media?.live2d === undefined) return
+        let cancelled = false
+        const boot = async () => {
+          setStageStatus('loading-model')
+          try {
+            const listing = await fetch(API, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'list-live2d', id: card.id }),
+            }).then((response) => response.json())
+            if (cancelled) return
+            if (listing.ok !== true || listing.model === null) {
+              setStageError(t('stageNoModel'))
+              setStageStatus('ready')
+              return
+            }
+            const entry = listing.entryFile
+            // The media route resolves a directory slot as
+            // /media/<card>/live2d/<path-inside-the-folder>: the route joins
+            // the card's stored folder name itself, so the URL carries only
+            // the path inside it.
+            const url = `/agent-switch/media/${card.id}/live2d/${entry}`
+            const model = await stage.live2d.Live2DModel.from(url)
+            if (cancelled) return
+            if (stage.model !== null) stage.app.stage.removeChild(stage.model)
+            stage.model = model
+            model.anchor.set(0.5, 0.5)
+            model.scale.set(0.22)
+            model.x = 320
+            model.y = 220
+            stage.app.stage.addChild(model)
+            stage.motions = []
+            const groups = listing.model?.Groups
+            if (Array.isArray(groups)) {
+              for (const group of groups) {
+                if (Array.isArray(group) && typeof group[0] === 'string') stage.motions.push(group[0])
+              }
+            }
+            setStageStatus('model')
+          } catch (failure) {
+            if (!cancelled) {
+              setStageError(String(failure?.message ?? failure))
+              setStageStatus('ready')
+            }
+          }
+        }
+        void boot()
+        return () => { cancelled = true }
+      }, [stageStatus, stagePicked, stageCards])
+
+      // The loop: walk or pin, and play a random motion when the model has one.
+      useEffect(() => {
+        if (stageStatus !== 'model' || stageRef.current === null) return undefined
+        const stage = stageRef.current
+        const model = stage.model
+        if (model === null) return undefined
+        let raf = 0
+        let direction = 1
+        let nextMotion = 0
+        const tick = (time) => {
+          if (stageWalking) {
+            model.x += direction * 0.6
+            if (model.x > 560) direction = -1
+            if (model.x < 80) direction = 1
+          }
+          if (stage.motions.length > 0 && time > nextMotion) {
+            const name = stage.motions[Math.floor(Math.random() * stage.motions.length)]
+            nextMotion = time + 4000 + Math.random() * 4000
+            try { model.motion(name) } catch { /* a motion the rig lacks is fine */ }
+          }
+          raf = requestAnimationFrame(tick)
+        }
+        raf = requestAnimationFrame(tick)
+        return () => cancelAnimationFrame(raf)
+      }, [stageStatus, stageWalking])
 
       useEffect(() => {
         let live = true
@@ -1568,11 +1753,25 @@ window.__ModuleLoader__.load({
       const marketBanner = (item) => {
         const entry = item.entry
         const imported = importedIds.has(entry.marketId)
-        return h('article', { key: item.file, className: 'wd-banner' },
-          h('div', { className: 'wd-banner-head' },
-            h(Icon, { name: 'persona', size: 15 }),
-            h('span', { className: 'wd-banner-name', title: entry.name }, entry.name || entry.marketId),
-            h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px' } },
+        const template = templateById(entry.template)
+        const sectionCount = Object.keys(entry.sections ?? {}).length
+        const alwaysChars = Object.values(entry.sections ?? {})
+          .filter((section) => section.on === true)
+          .reduce((sum, section) => sum + (section.text?.length ?? 0), 0)
+        const avatarSrc = entry.avatar === '' || entry.avatar === undefined ? null
+          : entry.avatar.startsWith('data:') ? entry.avatar
+          : `${MEDIA_BASE}/${entry.marketId}/avatar/${entry.avatar}`
+        return h('article', { key: item.file, className: 'wd-market-card' },
+          h('div', { className: 'wd-market-head' },
+            avatarSrc === null
+              ? h('div', { className: 'wd-market-avatar wd-market-avatar-empty' }, h(Icon, { name: 'persona', size: 22 }))
+              : h('img', { className: 'wd-market-avatar', src: avatarSrc, alt: '', loading: 'lazy',
+                  onError: (event) => { event.currentTarget.style.display = 'none' } }),
+            h('div', { style: { minWidth: 0, flex: '1 1 auto' } },
+              h('div', { className: 'wd-market-name', title: entry.name }, entry.name || entry.marketId),
+              h('div', { className: 'wd-market-desc' }, entry.hint || entry.description || '—'),
+            ),
+            h('div', { style: { display: 'inline-flex', gap: '6px', flex: '0 0 auto' } },
               h('button', {
                 type: 'button',
                 className: 'wd-btn sm',
@@ -1592,10 +1791,14 @@ window.__ModuleLoader__.load({
               }, t('marketImport')),
             ),
           ),
-          h('div', { className: 'wd-banner-desc' }, entry.hint || entry.description || '—'),
-          h('div', { className: 'wd-banner-foot' },
-            h('span', { className: 'wd-tag on' }, entry.tag || templateById(entry.template)?.name || entry.template),
+          h('div', { className: 'wd-market-foot' },
+            h('span', { className: 'wd-tag on' }, entry.tag || template.name),
             h('span', { className: 'wd-tag' }, `v${entry.version}`),
+            h('span', { className: 'wd-tag' }, `${sectionCount} ${t('marketSections')}`),
+            alwaysChars > 0 ? h('span', { className: 'wd-tag' }, `≈${tokensOf(Object.values(entry.sections ?? {}).filter((s) => s.on === true).map((s) => s.text ?? '').join(''))} token/轮`) : null,
+            entry.scripts !== null && entry.scripts !== undefined
+              ? h('span', { className: 'wd-tag warn' }, t('marketScripts'))
+              : null,
             entry.author === '' ? null : h('span', { className: 'wd-tag' }, `${t('marketAuthor')}：${entry.author}`),
             h('span', { className: 'wd-tag' }, entry.license),
             imported ? h('span', { className: 'wd-tag' }, t('marketImported')) : null,
@@ -1844,6 +2047,51 @@ window.__ModuleLoader__.load({
         marketPreviewPane,
         externalImportPane,
       ]
+
+      // ── stage tab ────────────────────────────────────────────────────────
+      // The Live2D stage: a pixi canvas that loads the model folder a card
+      // carries, walks it or pins it in place, and loops a few of its motions
+      // at random. The scripts come from the plugin's own /stage route (the
+      // page's CSP is script-src 'self'), so nothing reaches a CDN.
+      const stageTab = (() => {
+        return h('section', { key: 'stage', className: 'wd-card' },
+          h('div', { className: 'wd-card-head' },
+            h('div', null,
+              h('div', { className: 'wd-card-title' }, t('stageTitle')),
+              h('div', { className: 'wd-card-hint' }, t('stageHint')),
+            ),
+          ),
+          stageCards.length === 0
+            ? h('div', { className: 'wd-empty' }, t('stageNoCards'))
+            : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' } },
+                h('select', {
+                  className: 'wd-select',
+                  value: stagePicked,
+                  onChange: (event) => setStagePicked(event.currentTarget.value),
+                },
+                stageCards.map((persona) => h('option', { key: persona.id, value: persona.id }, persona.name || persona.id)),
+                ),
+                h('label', { className: 'wd-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: stageWalking === true,
+                    onChange: (event) => setStageWalking(event.currentTarget.checked),
+                  }),
+                  t('stageWalk'),
+                ),
+              ),
+          h('canvas', {
+            ref: stageCanvasRef,
+            style: { width: '100%', maxWidth: '640px', height: '400px', background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.08))', borderRadius: '10px', touchAction: 'pan-y' },
+          }),
+          h('div', { className: 'wd-foot' },
+            stageStatus === 'loading' ? t('stageLoadingScripts')
+              : stageStatus === 'loading-model' ? t('stageLoadingModel')
+              : stageStatus === 'failed' ? stageError
+              : stageStatus === 'model' ? (stageRef.current?.motions?.length ?? 0) > 0 ? t('stageRunning') : t('stageRunningNoMotion')
+              : stageError || '—'),
+        )
+      })()
 
       // The list's first group starts open so the tree is not a wall of arrows.
       if (templateList.length > 0 && personaOpen[templateList[0].id] === undefined) {
@@ -2174,6 +2422,13 @@ window.__ModuleLoader__.load({
             'aria-selected': tab === 'market' ? 'true' : 'false',
             onClick: () => setTab('market'),
           }, t('tabMarket')),
+          h('button', {
+            type: 'button',
+            role: 'tab',
+            className: 'wd-tab',
+            'aria-selected': tab === 'stage' ? 'true' : 'false',
+            onClick: () => setTab('stage'),
+          }, t('tabStage')),
         ),
         tab === 'workspace'
           ? workspaceTab
@@ -2181,7 +2436,9 @@ window.__ModuleLoader__.load({
             ? [...presetTab, editor ?? null]
             : tab === 'market'
               ? marketTab
-              : [...personaTab, personaEditor],
+              : tab === 'stage'
+                ? stageTab
+                : [...personaTab, personaEditor],
       )
     }
 

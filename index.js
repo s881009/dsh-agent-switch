@@ -1010,6 +1010,12 @@ function cleanMarketEntry(raw) {
     license: text(raw.license).slice(0, 40) || 'MIT',
     tag: text(raw.tag).slice(0, 40),
     hint: text(raw.hint).slice(0, 200),
+    // An optional avatar: a data URL or a path the market file carries, shown
+    // on the big card. Empty string when the file has none.
+    avatar: text(raw.avatar).slice(0, 400000),
+    // Whether the entry ships scripts (an Agent Skills folder with scripts/,
+    // or a card that declares a script field). The big card flags it.
+    scripts: raw.scripts !== undefined && raw.scripts !== null ? raw.scripts : null,
   }
 }
 
@@ -2400,7 +2406,10 @@ function autoBindRules() {
       sendJson(res, 404, { ok: false, error: 'not found' })
       return
     }
-    const [personaId, slot, fileName] = parts.map((part) => idOf(decodeURIComponent(part)) || part)
+    const [personaId, slot, ...fileParts] = parts.map((part) => idOf(decodeURIComponent(part)) || part)
+    // A still slot carries one file name; a directory slot (live2d) carries a
+    // path inside the card's model folder, so the remaining parts rejoin.
+    const fileName = fileParts.join('/')
     if (!MEDIA_SLOTS.includes(slot)) {
       sendJson(res, 404, { ok: false, error: 'unknown media slot' })
       return
@@ -2467,6 +2476,39 @@ function autoBindRules() {
     res.end()
   }
 
+  /**
+   * Serve one bundled stage script.
+   *
+   * The page's CSP is `script-src 'self'`, so the stage loads pixi and the
+   * live2d display from this plugin instead of a CDN. Only the two vendored
+   * files are reachable; anything else 404s.
+   *
+   * @param {import('node:http').IncomingMessage} req - the request.
+   * @param {import('node:http').ServerResponse} res - the response.
+   * @param {string} rest - the path after /stage/.
+   * @returns {Promise<void>} settles once the answer is written.
+   */
+  const STAGE_ASSETS = new Set(['pixi.min.js', 'pixi-live2d-display.min.js', 'live2d.min.js', 'live2dcubismcore.min.js'])
+  const serveStageAsset = async (req, res, rest) => {
+    const name = rest.split('/').filter((part) => part !== '').join('/')
+    if (!STAGE_ASSETS.has(name)) {
+      sendJson(res, 404, { ok: false, error: 'not found' })
+      return
+    }
+    const file = join(dirname(fileURLToPath(import.meta.url)), 'vendor', name)
+    try {
+      const body = await readFile(file)
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'no-cache',
+        'content-length': body.length,
+      })
+      res.end(req.method === 'HEAD' ? undefined : body)
+    } catch {
+      sendJson(res, 404, { ok: false, error: 'not found' })
+    }
+  }
+
   // ── The settings page's small API ────────────────────────────────────────
   ctx.inject(['webServer'], (scoped) => {
     const webServer = scoped.get('webServer')
@@ -2481,6 +2523,13 @@ function autoBindRules() {
           // path is checked against the media directory before anything is read.
           if (tail.startsWith('/media/')) {
             await serveMedia(req, res, tail.slice('/media/'.length))
+            return
+          }
+          // /stage/<file> serves the bundled stage scripts (pixi, live2d):
+          // the page's CSP is script-src 'self', so the stage loads them from
+          // here rather than a CDN. Only the two vendored files are reachable.
+          if (tail.startsWith('/stage/')) {
+            await serveStageAsset(req, res, tail.slice('/stage/'.length))
             return
           }
           if (tail !== '' && tail !== '/' && tail !== '/api') {
