@@ -1,4 +1,4 @@
-# dsh-agent-switch · Live2D 群像剧路线图（0.15+）
+# dsh-agent-switch · Live2D 群像剧路线图（1.1+）
 
 > 主人的定位：**不是桌宠聊天**，是助手 / 群像剧的剧情聊天。
 > 最终形态：浏览器或桌面上，Live2D 动画 + 语音生成 + 头顶表情气泡和文字气泡，各个 agent 同台表演群像剧。
@@ -17,18 +17,18 @@
 
 ## 二、分期（每期可独立验收）
 
-### 0.15 · Live2D 导入与管理
+### 1.1 · Live2D 导入与管理
 - 卡编辑器加「Live2D 模型」管理：上传/列表/删除模型文件夹（`.model3.json` +贴图 + 物理/表情文件），走现有 live2d 目录槽。
 - 模型清单读取：扫卡内文件夹，认 `*.model3.json` 为入口，列动作/表情 id（读 motionGroups/expressions）。
 - 验收：导一张带 Live2D 的卡 → 卡详情显模型与动作清单 → 删卡连带删模型目录（已有）。
 
-### 0.16 · 浏览器舞台（pixi-live2d-display）
+### 1.2 · 浏览器舞台（pixi-live2d-display）
 - 选型定案：**`@jannchie/pixi-live2d-display`**（MIT，pixi.js v8 peer，npm 1.4.0）——原 `guansss` 版要 pixi 6，v8 分支是 Jannchie 的 MIT fork。
 - 做一个**舞台页**（插件的 client 槽或独立 HTML）：pixi canvas + 加载卡内 Live2D 模型 + Idle 动作循环 + 点击/悬停命中区触发动作。
 - 宿主：NAS 浏览器（16005）先跑通；.6 的 Chrome（9229）跑同一页。
 - 验收：浏览器里模型动起来、Idle 循环、点身体触发 tap 动作。
 
-### 0.17 · 动作绑定与触发
+### 1.3 · 动作绑定与触发
 - **动作绑定**：卡上给动作起别名（`hello`/`angry`/`think`），映射到模型的 motionGroup/motion id。
 - **动画触发**：
   - 台词触发：agent 说某句 → 舞台页播绑定动作（走 CDP 或 WebSocket 推事件）；
@@ -36,17 +36,17 @@
   - 常驻表情：情绪段（L2）变化 → 换 expression。
 - 验收：说「你好」播 hello 动作；lorebook 命中「夹层」换紧张表情。
 
-### 0.18 · 语音 + 气泡
+### 1.4 · 语音 + 气泡
 - **语音**：台词 → `re0/voice/say.py`（breeze，瑶光/琳琅音色）→ mp3 推给舞台页播放。
 - **气泡**：Live2D 头顶挂表情气泡（emoji/图片）+ 文字气泡（台词全文），CSS 定位在模型头顶锚点。
 - 验收：agent 说话 → 头顶冒文字气泡 + 语音出声；表情气泡随情绪换。
 
-### 0.19 · 群像剧同台
+### 1.5 · 群像剧同台
 - 舞台页支持**多模型同屏**：每个 agent 一个 Live2D 实例，站位可排（左/中/右）。
 - 同台规则：谁说话谁动（台词触发），其余 Idle；群像剧剧本 = 多卡台词轮转。
 - 验收：三个 agent 同台，轮流说话轮流动，气泡各挂各的。
 
-### 0.20 · Windows 桌面显示（.12/.6）
+### 1.6 · Windows 桌面显示（.12/.6）
 - **定位**：桌面端 = 浏览器舞台的**置顶透明窗**，不是桌宠。
 - 方案 A（推荐，零新依赖）：.12/.6 的 Chrome 起**应用模式窗口**（`--app=file://舞台页 --window-size --transparent` 或 Kiosk），置顶 + 点击穿透由 Chrome 窗口属性管；NAS 推事件走 CDP。
 - 方案 B（备选）：Mate-Engine（Unity，3990 star）——但许可是自定义 Pro License（私有可用、**不可公开分发**），且是 VRM 为主，改造成本高；只当灵感参考。

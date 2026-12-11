@@ -218,7 +218,7 @@ identity/说话/创作/人设与撩这类人物段换成一行让位注释，**�
 
 - 用户发布模板：**依托外部源**（ST 卡站 / SKILL.md 仓库 / dshmarket），本插件不做市场源、不做上传、不做审核——见「行为边界」。
 - 带脚本模板的安全边界：脚本在别人的源里，装不装是用户和源 maintainer 的事；本插件不执行外来脚本（见「行为边界」）。
-- **Live2D 群像剧**（0.15+ 的主线）：模型导入管理 → 浏览器舞台（pixi-live2d-display）→ 动作绑定与触发 → 语音 + 头顶气泡 → 多 agent 同台 → Windows 桌面置顶透明窗（.12/.6）。定位是助手/群像剧剧情聊天，不是桌宠。分期与选型见 [docs/ROADMAP-live2d.md](docs/ROADMAP-live2d.md)。
+- **Live2D 群像剧**（1.1+ 的主线）：模型导入管理 → 浏览器舞台（pixi-live2d-display）→ 动作绑定与触发 → 语音 + 头顶气泡 → 多 agent 同台 → Windows 桌面置顶透明窗（.12/.6）。定位是助手/群像剧剧情聊天，不是桌宠。分期与选型见 [docs/ROADMAP-live2d.md](docs/ROADMAP-live2d.md)。
 
 ## 1.0 收了什么
 

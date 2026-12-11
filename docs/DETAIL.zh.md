@@ -128,7 +128,7 @@
 
 - 用户发布模板：依托外部源（ST 卡站 / SKILL.md 仓库 / dshmarket），本插件不做市场源。
 - 带脚本模板的安全边界：脚本在别人源里，本插件不执行外来脚本。
-- Live2D 群像剧（0.15+ 主线）：见 docs/ROADMAP-live2d.md。
+- Live2D 群像剧（1.1+ 主线）：见 docs/ROADMAP-live2d.md。
 
 ## 1.0 收了什么
 
