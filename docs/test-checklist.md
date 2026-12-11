@@ -98,13 +98,25 @@
 
 | # | 测试点 | 判据 | 最近结果 |
 |---|---|---|---|
-| G1 | node --check | index.js / client.js 都过 | |
-| G2 | 重启生效 | kill-wait 后 pid 唯一、13080 唯一监听、插件日志有挂载行 | |
-| G3 | npm 版本 | npm view 最新版 = package.json 版本 | |
-| G4 | git tag | tag 在、main push 成功 | |
-| G5 | Release | API 建 Release 201（504 先 GET 确认再重试） | |
-| G6 | README/DETAIL/CHANGELOG | 三份同步、截图在、locale description 更新 | |
+| G1 | node --check | index.js / client.js 都过 | ✅ 0.11 |
+| G2 | 重启生效 | kill-wait 后 pid 唯一、13080 唯一监听、插件日志有挂载行 | ✅ 0.11 |
+| G3 | npm 版本 | npm view 最新版 = package.json 版本 | ✅ 0.11 |
+| G4 | git tag | tag 在、main push 成功 | ✅ 0.11 |
+| G5 | Release | API 建 Release 201（504 先 GET 确认再重试） | ✅ 0.11 |
+| G6 | README/DETAIL/CHANGELOG | 三份同步、截图在、locale description 更新 | ✅ 0.11 |
 | G7 | 收录 PR | awesome-dsh-plugin PR 状态；条目描述跟功能对齐 | |
+
+## H. persona 注入与接管（0.11 起）
+
+| # | 测试点 | 判据 | 最近结果 |
+|---|---|---|---|
+| H1 | persona 注入进系统提示 | 开 persona 卡的工作区新会话，第二轮系统提示含 `agent-switch:persona`（order 6） | ✅ 0.11（模型自述读到） |
+| H2 | inject 声明 | `export const inject` 含 `skills` 与 `systemPrompt` | ✅ 0.11 |
+| H3 | AGENTS.md 导入 | `import-agents-md` 人物段进卡、家规段不进卡；卡带 source 标记 | ✅ 0.11（re0 映射出五段） |
+| H4 | AGENTS.md 原件不动 | 导入后 AGENTS.md 文件不变 | ✅ 0.11 |
+| H5 | persona-switcher 下线 | profile 无它、日志 0 次、UI 无 `/role` | ✅ 0.11 |
+| H6 | 冲突不重复注入 | AGENTS.md 有 persona 段 + 卡片 persona 同开，系统提示只有 AGENTS.md 段 + 一行卡片段 | ✅ 0.11 |
+| H7 | 卡片来源标记 | banner 显「来源 AGENTS.md」/「来源 ROLE.md」 | ✅ 0.11 |
 
 ---
 
