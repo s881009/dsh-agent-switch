@@ -93,6 +93,21 @@ window.__ModuleLoader__.load({
       personaDeleteTitle: '删除这张人设卡？',
       personaSourceRole: '来源 ROLE.md',
       personaSourceAgents: '来源 AGENTS.md',
+      loreTitle: 'Lorebook（关键词触发注入）',
+      loreHint: '条目带触发词：对话里出现任一词，就把它的设定注入系统提示。常驻条目每轮都注入。命中率 = 实测触发次数。',
+      loreNew: '新条目',
+      loreEmpty: '还没有条目。',
+      loreConstant: '常驻注入',
+      loreEnabled: '启用',
+      loreDisabled: '已停用',
+      loreHits: '命中',
+      loreName: '名称',
+      loreNamePlaceholder: '例如：主动脉夹层护理要点',
+      loreKeys: '触发词',
+      loreKeysPlaceholder: '逗号或顿号分隔，例如：夹层, 主动脉, Stanford',
+      loreContent: '设定正文',
+      loreContentPlaceholder: '命中时注入的设定正文（≤4000 字）',
+      loreDeleteConfirm: '删掉这条 lorebook 条目？',
       layerTitle: '层级',
       layerL1: '身份',
       layerL2: '丰满',
@@ -228,6 +243,21 @@ window.__ModuleLoader__.load({
       personaDeleteTitle: 'Delete this persona?',
       personaSourceRole: 'from ROLE.md',
       personaSourceAgents: 'from AGENTS.md',
+      loreTitle: 'Lorebook (keyword-triggered injection)',
+      loreHint: 'An entry carries trigger keywords: when any appears in the conversation, its settings are injected into the system prompt. Constant entries inject every step. Hits = measured trigger count.',
+      loreNew: 'New entry',
+      loreEmpty: 'No entries yet.',
+      loreConstant: 'Always inject',
+      loreEnabled: 'Enabled',
+      loreDisabled: 'Disabled',
+      loreHits: 'Hits',
+      loreName: 'Name',
+      loreNamePlaceholder: 'e.g. Aortic dissection nursing points',
+      loreKeys: 'Trigger keywords',
+      loreKeysPlaceholder: 'Comma- or pause-separated, e.g. dissection, aorta, Stanford',
+      loreContent: 'Settings body',
+      loreContentPlaceholder: 'The settings text injected on a hit (≤4000 chars)',
+      loreDeleteConfirm: 'Delete this lorebook entry?',
       layerTitle: 'Layers',
       layerL1: 'Identity',
       layerL2: 'Depth',
@@ -594,6 +624,8 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = useState(null)
       /** The persona card editor's draft. */
       const [personaDraft, setPersonaDraft] = useState(null)
+      /** The lorebook entry editor's draft. */
+      const [loreDraft, setLoreDraft] = useState(null)
       /** Which template groups are expanded; the first is open by default. */
       const [personaOpen, setPersonaOpen] = useState({})
       /** The draft the layer buttons read: one object every handler sees current. */
@@ -1156,6 +1188,139 @@ window.__ModuleLoader__.load({
         )
       })
 
+      // ── lorebook ─────────────────────────────────────────────────────────
+      // Keyword-triggered settings: an entry injects its content when one of
+      // its keys appears in the conversation. The list shows each entry's keys,
+      // constant flag and measured hit count; the form adds or edits one.
+      const loreEntries = Array.isArray(data?.lorebook) ? data.lorebook : []
+      const lorePane = (() => {
+        const draft = loreDraft
+        return h('section', { key: 'persona-lore', className: 'wd-card' },
+          h('div', { className: 'wd-card-head' },
+            h('div', null,
+              h('div', { className: 'wd-card-title' }, t('loreTitle')),
+              h('div', { className: 'wd-card-hint' }, t('loreHint')),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'wd-btn primary',
+              disabled: busy,
+              onClick: () => setLoreDraft({ id: '', name: '', keys: '', content: '', constant: false, enabled: true }),
+            }, t('loreNew')),
+          ),
+          loreEntries.length === 0
+            ? h('div', { className: 'wd-empty' }, t('loreEmpty'))
+            : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+                loreEntries.map((entry) =>
+                  h('div', { key: entry.id, className: 'wd-banner' },
+                    h('div', { className: 'wd-banner-head' },
+                      h(Icon, { name: 'persona', size: 15 }),
+                      h('span', { className: 'wd-banner-name', title: entry.name }, entry.name || entry.id),
+                      h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px' } },
+                        h('button', {
+                          type: 'button',
+                          className: 'wd-btn sm',
+                          disabled: busy,
+                          onClick: () => setLoreDraft({
+                            id: entry.id,
+                            name: entry.name ?? '',
+                            keys: (entry.keys ?? []).join(', '),
+                            content: entry.content ?? '',
+                            constant: entry.constant === true,
+                            enabled: entry.enabled !== false,
+                          }),
+                        }, t('edit')),
+                        h('button', {
+                          type: 'button',
+                          className: 'wd-btn sm danger',
+                          disabled: busy,
+                          onClick: () => {
+                            if (!window.confirm(t('loreDeleteConfirm'))) return
+                            void post({ action: 'delete-lore', id: entry.id }).then((ok) => { if (ok) setNote(t('deleted')) })
+                          },
+                        }, t('remove')),
+                      ),
+                    ),
+                    h('div', { className: 'wd-banner-foot' },
+                      entry.constant
+                        ? h('span', { className: 'wd-tag on' }, t('loreConstant'))
+                        : h('span', { className: 'wd-tag' }, (entry.keys ?? []).join('、') || '—'),
+                      h('span', { className: 'wd-tag' }, `${t('loreHits')}：${entry.hits ?? 0}`),
+                      entry.enabled === false ? h('span', { className: 'wd-tag warn' }, t('loreDisabled')) : null,
+                    ),
+                  ),
+                ),
+              ),
+          draft === null ? null : h('div', { style: { marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' } },
+            h('input', {
+              className: 'wd-input',
+              value: draft.name,
+              placeholder: t('loreNamePlaceholder'),
+              'aria-label': t('loreName'),
+              onChange: (event) => setLoreDraft({ ...draft, name: event.currentTarget.value }),
+            }),
+            h('input', {
+              className: 'wd-input',
+              value: draft.keys,
+              placeholder: t('loreKeysPlaceholder'),
+              'aria-label': t('loreKeys'),
+              onChange: (event) => setLoreDraft({ ...draft, keys: event.currentTarget.value }),
+            }),
+            h('textarea', {
+              className: 'wd-input',
+              style: { minHeight: '80px', fontFamily: 'monospace', fontSize: '12px' },
+              value: draft.content,
+              placeholder: t('loreContentPlaceholder'),
+              'aria-label': t('loreContent'),
+              onChange: (event) => setLoreDraft({ ...draft, content: event.currentTarget.value }),
+            }),
+            h('div', { style: { display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' } },
+              h('label', { className: 'wd-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: draft.constant === true,
+                  onChange: (event) => setLoreDraft({ ...draft, constant: event.currentTarget.checked }),
+                }),
+                t('loreConstant'),
+              ),
+              h('label', { className: 'wd-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: draft.enabled !== false,
+                  onChange: (event) => setLoreDraft({ ...draft, enabled: event.currentTarget.checked }),
+                }),
+                t('loreEnabled'),
+              ),
+            ),
+            h('div', { style: { display: 'flex', gap: '8px' } },
+              h('button', {
+                type: 'button',
+                className: 'wd-btn primary',
+                disabled: busy,
+                onClick: () => {
+                  const keys = draft.keys.split(/[,，、]/).map((key) => key.trim()).filter((key) => key !== '')
+                  void post({
+                    action: 'save-lore',
+                    id: draft.id,
+                    name: draft.name,
+                    keys,
+                    content: draft.content,
+                    constant: draft.constant === true,
+                    enabled: draft.enabled !== false,
+                  }).then((ok) => { if (ok) { setNote(t('presetSaved')); setLoreDraft(null) } })
+                },
+              }, t('save')),
+              h('button', {
+                type: 'button',
+                className: 'wd-btn',
+                disabled: busy,
+                onClick: () => setLoreDraft(null),
+              }, t('cancel')),
+            ),
+          ),
+        )
+      })()
+
       const personaTab = [
         h('section', { key: 'persona-list', className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
@@ -1232,6 +1397,8 @@ window.__ModuleLoader__.load({
             }, t('importAgents')),
           ),
         ),
+
+        lorePane,
       ]
 
       // ── tab: template market ──────────────────────────────────────────────

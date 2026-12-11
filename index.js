@@ -768,6 +768,37 @@ function mergeMedia(previous, incoming) {
 }
 
 /** One stored persona card, recovered defensively. */
+/**
+ * One lorebook entry, recovered defensively.
+ *
+ * An entry is a keyword trigger plus the settings text it injects when one of
+ * its keys appears in the conversation. `constant` entries inject every step
+ * regardless of keys; `hits` counts how many times the entry fired, so the
+ * page can show which entries earn their tokens.
+ *
+ * @param {unknown} raw - the stored entry.
+ * @returns {{ id: string, name: string, keys: string[], content: string, constant: boolean, hits: number, enabled: boolean }|null} the entry, or null when unusable.
+ */
+function cleanLoreEntry(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = idOf(raw.id)
+  if (id === '') return null
+  const keys = Array.isArray(raw.keys) ? [...new Set(raw.keys.map(text).filter((key) => key !== ''))].slice(0, 32) : []
+  const content = text(raw.content).slice(0, 4000)
+  const constant = raw.constant === true
+  // An entry with nothing to trigger on and nothing to inject is dead weight.
+  if (keys.length === 0 && !constant && content === '') return null
+  return {
+    id,
+    name: text(raw.name).slice(0, 60) || id,
+    keys,
+    content,
+    constant,
+    hits: Number(raw.hits) || 0,
+    enabled: raw.enabled !== false,
+  }
+}
+
 function cleanPersona(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
   const id = idOf(raw.id)
@@ -912,12 +943,22 @@ function cleanState(raw) {
     const persona = cleanPersona(raw3)
     if (persona !== null && personas[persona.id] === undefined) personas[persona.id] = persona
   }
+  // Lorebook entries: keyword-triggered settings. An entry with no keys and no
+  // constant flag is dead weight, so it is dropped; a constant entry always
+  // injects. `hits` is the measured trigger count, kept across restarts.
+  const lorebook = {}
+  const storedLore = source.lorebook !== null && typeof source.lorebook === 'object' ? source.lorebook : {}
+  for (const raw4 of Object.values(storedLore)) {
+    const entry = cleanLoreEntry(raw4)
+    if (entry !== null && lorebook[entry.id] === undefined) lorebook[entry.id] = entry
+  }
   return {
     version: STATE_VERSION,
     enabled: source.enabled !== false,
     workspaces,
     presets,
     personas,
+    lorebook,
   }
 }
 
@@ -933,6 +974,7 @@ function serializeState(state) {
     workspaces: { ...state.workspaces },
     presets: { ...state.presets },
     personas: { ...state.personas },
+    lorebook: { ...state.lorebook },
   }
 }
 
@@ -1051,7 +1093,7 @@ export function apply(ctx, config = {}) {
     : join(dshHome(), 'agent-switch.json')
 
   /** @type {{ version: number, enabled: boolean, workspaces: Record<string, { model: object|null, agentPreset: string|null, permissionPreset: string|null }>, presets: Record<string, { id: string, name: string, description: string, tools: string[] }> }} */
-  let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, personas: {} }
+  let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, personas: {}, lorebook: {} }
   let saving = Promise.resolve()
 
   const ready = (async () => {
@@ -1290,6 +1332,7 @@ export function apply(ctx, config = {}) {
         })),
       })),
       personaLayers: Object.values(PERSONA_LAYERS),
+      lorebook: Object.values(state.lorebook),
       roleCandidates: await roleLibrary(),
       presetCatalog: TOOL_CATALOG.map((group) => ({
         group: group.group,
@@ -1532,6 +1575,42 @@ export function apply(ctx, config = {}) {
           ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自 ${requested}）` }
           : answer,
       }
+    }
+
+    if (action === 'save-lore') {
+      const id = idOf(body.id) || `lore-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+      const keys = Array.isArray(body.keys) ? [...new Set(body.keys.map(text).filter((key) => key !== ''))].slice(0, 32) : []
+      const content = text(body.content).slice(0, 4000)
+      const constant = body.constant === true
+      if (keys.length === 0 && !constant && content === '') {
+        return { status: 400, payload: { ok: false, error: '条目要有触发词、正文，或勾「常驻注入」' } }
+      }
+      const previous = state.lorebook[id]
+      const entry = {
+        id,
+        name: text(body.name).slice(0, 60) || id,
+        keys,
+        content,
+        constant,
+        // A re-save keeps the measured hit count; a new entry starts at zero.
+        hits: previous !== undefined ? previous.hits : 0,
+        enabled: body.enabled !== false,
+      }
+      state.lorebook = { ...state.lorebook, [id]: entry }
+      await persist()
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'delete-lore') {
+      const id = idOf(body.id)
+      if (id === '' || state.lorebook[id] === undefined) {
+        return { status: 404, payload: { ok: false, error: 'unknown lore entry' } }
+      }
+      const next = { ...state.lorebook }
+      delete next[id]
+      state.lorebook = next
+      await persist()
+      return { status: 200, payload: await snapshot() }
     }
 
     if (action === 'list-market') {
@@ -1988,6 +2067,68 @@ function autoBindRules() {
     return out.join('\n') + `\n${notice}\n`
   }
 
+  /**
+   * Inject the lorebook entries that fire on this step.
+   *
+   * The conversation text is every message claimed so far; an enabled entry
+   * whose keys appear in it (or a `constant` entry) injects its content as a
+   * system-prompt section owned by this agent's context, disposed with the
+   * agent. Each firing counts toward the entry's `hits`, so the page can show
+   * which entries earn their tokens. Returns the decision untouched when no
+   * entry fires — the common case.
+   *
+   * @param {object} agent - the session's agent.
+   * @param {object} decision - the waterfall decision.
+   * @returns {Promise<object|null>} the decision with lore sections, or null.
+   */
+  async function injectLorebook(agent, decision) {
+    const entries = Object.values(state.lorebook).filter((entry) => entry.enabled === true)
+    if (entries.length === 0) return null
+    // Gather the conversation text: every message claimed for this step.
+    let corpus = ''
+    const messages = Array.isArray(decision.messages) ? decision.messages : []
+    for (const message of messages) {
+      if (message === null || typeof message !== 'object') continue
+      const parts = Array.isArray(message.content) ? message.content : []
+      for (const part of parts) {
+        if (part !== null && typeof part === 'object' && part.type === 'text' && typeof part.text === 'string') {
+          corpus += `\n${part.text}`
+        }
+      }
+    }
+    const lower = corpus.toLowerCase()
+    let fired = 0
+    const sections = []
+    for (const entry of entries) {
+      const hit = entry.constant === true || entry.keys.some((key) => lower.includes(key.toLowerCase()))
+      if (!hit) continue
+      fired += 1
+      entry.hits += 1
+      if (entry.content !== '') sections.push(entry)
+    }
+    if (fired === 0) return null
+    // Persist the hit counts (fire-and-forget: a failed write only loses the
+    // metric, never the injection).
+    void persist().catch(() => {})
+    for (const entry of sections) {
+      try {
+        agent.ctx.effect(
+          () => agent.ctx.get('systemPrompt').section({
+            name: `agent-switch:lore-${entry.id}`,
+            // After persona and tidy, before runtime context.
+            order: 8,
+            text: () => entry.content,
+          }),
+          `agent-switch.lore.${entry.id}`,
+        )
+      } catch (error) {
+        ctx.logger?.warn?.(`[agent-switch] lore entry ${entry.id} was not injected: ${error?.message ?? error}`)
+      }
+    }
+    ctx.logger?.info?.(`[agent-switch] session ${agent?.session?.id} → ${fired} lore entry(ies) fired`)
+    return decision
+  }
+
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     const id = agent?.session?.id
     if (id !== undefined && personaPending.has(id)) {
@@ -2039,7 +2180,13 @@ function autoBindRules() {
     const decision = await next()
     if (decision === null || typeof decision !== 'object' || decision.kind === 'reject') return decision
     const yielded = await yieldAgentsMdPersona(agent, decision)
-    return yielded ?? decision
+    const base = yielded ?? decision
+    // Lorebook: scan the conversation text for each enabled entry's keys; an
+    // entry that fires injects its settings as a system-prompt section for
+    // this step. Constant entries inject every step. The hit count is the
+    // measured trigger count the page shows.
+    const loreDecision = await injectLorebook(agent, base)
+    return loreDecision ?? base
   }, { global: true })
 
   ctx.on('agent/disposed', ({ agent }) => {
