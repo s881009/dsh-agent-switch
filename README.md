@@ -149,6 +149,19 @@ DSH 的默认模型、默认预设、权限都是**全局一个**：给所有工
 `.dsh/roles/*/ROLE.md` 里已有的角色可以一键导成人设卡。只读 front-matter 的
 `id`、`name`、`description` 三行，**正文一个字不搬**——边界、安全、下载规矩仍由 ROLE.md 独占。
 
+## 从 AGENTS.md 导入（0.11 起）
+
+工作区的 `AGENTS.md` 也能映射成人设卡：人物段（identity / 说话 / 创作 / 人设与撩）进卡片段，
+家规段（铁律 / 安全 / 下载 / 内部通信…）**不进卡**——那些归 AGENTS.md 独占，卡只买风格。
+卡上记着来源（`source.kind = 'agents-md'` + 路径），banner 显「来源 AGENTS.md」。
+**AGENTS.md 原件不动**：用户原生人格不丢，卡是它的可管理副本。
+
+## persona 注入与 persona-switcher 的关系（0.11 起）
+
+本插件的 persona 卡走 `agent-switch:persona` 系统提示段（第一次 pre-step 注册，order 6）。
+本地 `dsh-persona-switcher` 插件已从 profile 下线——`/role` 命令消失，人格统一走本插件。
+下线后系统提示里只剩：AGENTS.md 的原生 persona 段 + 本插件注入的卡片段，不重复注入。
+
 ## 安装
 
 ```bash

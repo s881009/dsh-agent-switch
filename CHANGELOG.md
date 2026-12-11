@@ -1,3 +1,20 @@
+## 0.11.0 — 2026-12-11
+
+- **persona 注入修复**：persona 段改在第一次 `agent/pre-step` 注册（personaPending Map），
+  不再在 `agent/created` 注册——后者进不了首轮系统提示（assembly 跑在 pre-step waterfall 之前）。
+  实测：开 persona 卡的工作区新会话，第二轮系统提示含 `agent-switch:persona`（order 6）。
+- **inject 声明补全**：`export const inject = ['skills', 'systemPrompt']`——不声明服务依赖，
+  `ctx.get('skills')` 与 systemPrompt 都拿不到，skill 注册与 section 注入都静默失败。
+- **AGENTS.md 映射导入**：新人设卡动作 `import-agents-md`——读工作区 AGENTS.md，
+  人物段（identity/说话/创作/人设与撩）映射进卡片段，家规段（铁律/安全/下载…）不进卡；
+  卡带 `source: {kind:'agents-md', path, importedAt}`，banner 显「来源 AGENTS.md」。
+  人设卡页导入区加路径输入框 + 导入按钮。
+- **段映射表扩充**：identity 认 `identity`、persona 认 `人设`、knowledge 认 `创作/写作`。
+- **接管 persona-switcher**：本地 dsh-persona-switcher 从 profile 下线（依赖 + bundles 两处删除，
+  备份 `package.json.bak-before-persona-switcher-off-20261211`）；`/role` 命令消失，人格走本插件。
+- **冲突规则**：persona-switcher 下线后，系统提示里只剩 AGENTS.md 的原生 persona 段 +
+  本插件注入的卡片段（brief 一行），不重复注入；AGENTS.md 原件不动，用户原生人格不丢。
+
 ## 0.10.0 — 2026-12-10
 
 - **工作区整理 skill 集成**：插件自带一个 runtime skill `workspace-tidy`——

@@ -31,8 +31,10 @@ export const name = 'agent-switch'
  * Service dependencies. `skills` is declared so the host plane hands this
  * plugin a context that can see the skill registry — without it `ctx.get('skills')`
  * returns undefined and the workspace-tidy skill never registers.
+ * `systemPrompt` is declared for the same reason on the persona/tidy sections:
+ * a plugin that registers a prompt section needs the service in its context.
  */
-export const inject = ['skills']
+export const inject = ['skills', 'systemPrompt']
 
 /** The live cards the media helper reads; `apply` keeps it in step. */
 let personas = {}
@@ -310,13 +312,14 @@ const HOUSE_RULE_HEADINGS = [
 
 /** Heading words that name a character section. */
 const CHARACTER_HEADINGS = [
-  ['identity', ['身份', '外形', '外貌', 'appearance']],
+  ['identity', ['身份', '外形', '外貌', 'appearance', 'identity']],
   ['background', ['背景', '经历', 'lore', 'backstory']],
-  ['persona', ['性格', 'persona', '关系']],
+  ['persona', ['性格', 'persona', '关系', '人设']],
   ['speech', ['说话', '语气', '口吻', 'speech', 'voice', '风格']],
   ['scene', ['开场', '开场白', '开场处境', 'scene']],
   ['examples', ['示例', '对话', '示例对话', 'examples', 'greeting']],
   ['role', ['角色', 'role']],
+  ['knowledge', ['创作', '写作', 'know']],
 ]
 
 /**
@@ -801,6 +804,7 @@ function cleanPersona(raw) {
       version: text(raw.source.version),
       license: text(raw.source.license),
       bodyChars: Number(raw.source.bodyChars) || 0,
+      path: text(raw.source.path),
       importedAt: text(raw.source.importedAt),
     } : null,
   }
@@ -1123,6 +1127,12 @@ export function apply(ctx, config = {}) {
    * prompt is assembled, which is the earliest point that still makes it in.
    */
   const tidyPending = new Set()
+
+  /**
+   * Session ids whose workspace has a persona card but whose section has not
+   * been registered yet — same pre-step route as tidyPending.
+   */
+  const personaPending = new Map()
 
   /**
    * Register one stored preset with the registry.
@@ -1481,6 +1491,46 @@ export function apply(ctx, config = {}) {
       return { status: 200, payload: await snapshot() }
     }
 
+    if (action === 'import-agents-md') {
+      // Import a workspace's AGENTS.md as a persona card: the character-facing
+      // sections (identity, speech, persona, creation …) become card sections;
+      // the house-rule sections (iron, security, download …) stay out — those
+      // belong to AGENTS.md, and the card only carries style. The user's
+      // original persona is never destroyed: AGENTS.md keeps its own copy, and
+      // the card records the path it came from.
+      const requested = text(body.path)
+      if (requested === '') return { status: 400, payload: { ok: false, error: 'missing AGENTS.md path' } }
+      let source
+      try {
+        source = await readFile(requested, 'utf8')
+      } catch (error) {
+        return { status: 404, payload: { ok: false, error: `cannot read ${requested}: ${error?.message ?? error}` } }
+      }
+      const meta = parseRoleFrontMatter(source)
+      const folder = requested.split(/[\\/]/).slice(-2, -1)[0] ?? ''
+      const personaId = idOf(body.id) || idOf(meta.id ?? '') || idOf(folder) || `agents-${Date.now().toString(36)}`
+      const mapped = mapRoleDocument(source)
+      const persona = {
+        id: personaId,
+        name: text(meta.name) || text(body.name) || folder || personaId,
+        description: text(meta.description).slice(0, 200),
+        template: mapped.template,
+        sections: mapped.sections,
+        roleMd: requested,
+        source: { kind: 'agents-md', path: requested, importedAt: new Date().toISOString() },
+      }
+      const replaced = state.personas[personaId] !== undefined
+      state.personas = { ...state.personas, [personaId]: persona }
+      await persist()
+      const answer = await snapshot()
+      return {
+        status: 200,
+        payload: replaced
+          ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自 ${requested}）` }
+          : answer,
+      }
+    }
+
     if (action === 'list-market') {
       // Read-only view of the bundled market: the client sends nothing but the
       // action name, and the answer carries every entry with its sections.
@@ -1787,26 +1837,15 @@ function autoBindRules() {
         }
       }
 
-      // The persona is a prompt section owned by THIS agent's context, so it
-      // never leaks into another session and disappears with the agent.
+      // The persona is marked here; the section itself is registered at the
+      // first agent/pre-step (see personaPending above) — a section
+      // registered during creation lands in a layer the first assembly has
+      // already read, so it never shows up in the first call.
       if (entry.persona !== null) {
         const persona = state.personas[entry.persona]
         if (persona !== undefined && personaText(persona) !== '') {
-          try {
-            const dispose = agent.ctx.effect(
-              () => agent.ctx.systemPrompt.section({
-                name: 'agent-switch:persona',
-                // Right after the deployment persona prefix, before runtime context.
-                order: 6,
-                text: () => personaText(state.personas[entry.persona]),
-              }),
-              'agent-switch.persona',
-            )
-            personaDisposers.set(agent.session.id, dispose)
-            ctx.logger?.info?.(`[agent-switch] ${directory} → persona ${entry.persona}`)
-          } catch (error) {
-            ctx.logger?.warn?.(`[agent-switch] persona ${entry.persona} was not applied: ${error?.message ?? error}`)
-          }
+          personaPending.set(agent.session.id, entry.persona)
+          ctx.logger?.info?.(`[agent-switch] ${directory} → persona ${entry.persona} pending (section at first pre-step)`)
         }
       }
 
@@ -1853,11 +1892,34 @@ function autoBindRules() {
     }
   }, { global: true })
 
-  // The tidy section is registered here, at the first pre-step of a session
-  // whose workspace has the switch on: services are live and the prompt has
-  // not been assembled yet, so the section makes it into the first call.
+  // The persona and tidy sections are registered here, at the first pre-step
+  // of a session whose workspace has the switch/card on: services are live and
+  // the prompt has not been assembled yet, so the sections make it into the
+  // first call.
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     const id = agent?.session?.id
+    if (id !== undefined && personaPending.has(id)) {
+      const personaId = personaPending.get(id)
+      personaPending.delete(id)
+      const persona = state.personas[personaId]
+      if (persona !== undefined && personaText(persona) !== '') {
+        try {
+          const dispose = agent.ctx.effect(
+            () => agent.ctx.get('systemPrompt').section({
+              name: 'agent-switch:persona',
+              // Right after the deployment persona prefix, before runtime context.
+              order: 6,
+              text: () => personaText(state.personas[personaId]),
+            }),
+            'agent-switch.persona',
+          )
+          personaDisposers.set(id, dispose)
+          ctx.logger?.info?.(`[agent-switch] session ${id} → persona ${personaId} section registered at pre-step`)
+        } catch (error) {
+          ctx.logger?.warn?.(`[agent-switch] persona ${personaId} was not applied: ${error?.message ?? error}`)
+        }
+      }
+    }
     if (id !== undefined && tidyPending.has(id)) {
       tidyPending.delete(id)
       try {
@@ -1865,7 +1927,7 @@ function autoBindRules() {
         const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(source)
         const body = match === null ? source : match[2].trim()
         const dispose = agent.ctx.effect(
-          () => agent.ctx.systemPrompt.section({
+          () => agent.ctx.get('systemPrompt').section({
             name: 'agent-switch:workspace-tidy',
             // After the persona, before runtime context.
             order: 7,
@@ -1884,7 +1946,10 @@ function autoBindRules() {
 
   ctx.on('agent/disposed', ({ agent }) => {
     const id = agent?.session?.id
-    if (id !== undefined) tidyPending.delete(id)
+    if (id !== undefined) {
+      tidyPending.delete(id)
+      personaPending.delete(id)
+    }
     for (const map of [personaDisposers, tidyDisposers]) {
       const dispose = id === undefined ? undefined : map.get(id)
       if (dispose === undefined) continue

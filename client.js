@@ -92,6 +92,7 @@ window.__ModuleLoader__.load({
       personaNamePlaceholder: '例如：瑶光 / 编译器老教授',
       personaDeleteTitle: '删除这张人设卡？',
       personaSourceRole: '来源 ROLE.md',
+      personaSourceAgents: '来源 AGENTS.md',
       layerTitle: '层级',
       layerL1: '身份',
       layerL2: '丰满',
@@ -107,6 +108,8 @@ window.__ModuleLoader__.load({
       importRoleHint: '只读 ROLE.md 的 id、名字和一句话介绍，正文不会整段搬进卡片。',
       importPick: '选一个角色',
       doImport: '导入',
+      importAgents: '从 AGENTS.md 导入',
+      importAgentsPlaceholder: '工作区 AGENTS.md 的完整路径',
       master: '启用智能体切换',
       masterOn: '已启用。新建会话将应用下列设置。',
       masterOff: '已停用。新建会话使用系统默认设置。',
@@ -224,6 +227,7 @@ window.__ModuleLoader__.load({
       personaNamePlaceholder: 'e.g. Yaoguang / Compiler professor',
       personaDeleteTitle: 'Delete this persona?',
       personaSourceRole: 'from ROLE.md',
+      personaSourceAgents: 'from AGENTS.md',
       layerTitle: 'Layers',
       layerL1: 'Identity',
       layerL2: 'Depth',
@@ -239,6 +243,8 @@ window.__ModuleLoader__.load({
       importRoleHint: 'Reads id, name and one-liner from ROLE.md; the body is not copied.',
       importPick: 'Pick a role',
       doImport: 'Import',
+      importAgents: 'Import from AGENTS.md',
+      importAgentsPlaceholder: 'Full path to the workspace AGENTS.md',
       master: 'Enable workspace defaults',
       masterOn: 'Enabled. New sessions apply the settings below.',
       masterOff: 'Disabled. New sessions use the system defaults.',
@@ -1086,6 +1092,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'wd-tag' }, `${enabled.length}/${template.sections.length}`),
             h('span', { className: 'wd-tag' }, `≈${tokensOf(alwaysTextOf(persona, template))} token/轮`),
             persona.roleMd ? h('span', { className: 'wd-tag' }, t('personaSourceRole')) : null,
+            persona.source?.kind === 'agents-md' ? h('span', { className: 'wd-tag' }, t('personaSourceAgents')) : null,
             h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px' } },
               h('button', {
                 type: 'button',
@@ -1202,6 +1209,28 @@ window.__ModuleLoader__.load({
                   },
                 }, t('doImport')),
               ),
+          h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px', marginTop: '8px' } },
+            h('input', {
+              className: 'wd-input',
+              id: 'wd-agents-path',
+              placeholder: t('importAgentsPlaceholder'),
+              style: { flex: '1 1 auto' },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'wd-btn',
+              disabled: busy,
+              onClick: () => {
+                const input = document.getElementById('wd-agents-path')
+                const path = input === null ? '' : input.value.trim()
+                if (path === '') {
+                  setNote(t('importAgentsPlaceholder'))
+                  return
+                }
+                void post({ action: 'import-agents-md', path }).then((ok) => { if (ok) setNote(t('presetSaved')) })
+              },
+            }, t('importAgents')),
+          ),
         ),
       ]
 
