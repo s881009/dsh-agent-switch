@@ -1,3 +1,15 @@
+## 0.12.0 — 2026-12-11
+
+- **AGENTS.md 人物段让位**：工作区绑了人设卡后，dsh-agent-instructions 注入的 AGENTS.md
+  基线消息里，**人物段（identity/说话/创作/人设与撩…）换成一行让位注释**——卡接管人格；
+  家规段（铁律/安全/下载/内部通信/说人话/输出）与工作区指路**照留**。
+- **实现**：pre-step 里 `await next()` 之后拿 decision（agent-instructions 的消息在 next() 里插好），
+  按 `Instructions from: <path>` 切文件段、按 `##` 标题切人物段/家规段，重写 AGENTS.md 段的 content。
+  **AGENTS.md 原件不动**——只改模型读到的消息，绑卡才让位、解卡即恢复。
+- **豁免词**：指路/工作区/env/环境 不算人物段（是指路类，卡不接管家的元信息）。
+- 实测：re0 绑瑶光卡 → 新会话 AGENTS.md 的 identity 段变 yielded 注释、铁律照留；
+  瑶光卡走系统提示 order 6 完整注入。
+
 ## 0.11.0 — 2026-12-11
 
 - **persona 注入修复**：persona 段改在第一次 `agent/pre-step` 注册（personaPending Map），

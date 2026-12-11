@@ -308,6 +308,9 @@ function sectionsOf(template) {
 const HOUSE_RULE_HEADINGS = [
   '铁律', '家规', '规矩', '边界', '安全', '下载', '方法', '内部通信', '说人话', '输出',
   'iron', 'rules', 'safety', 'security',
+  // Wayfinding and workspace meta are not persona: they stay even when a card
+  // is bound, because the card replaces the character, not the house.
+  '指路', '工作区', 'workspace', 'env', '环境',
 ]
 
 /** Heading words that name a character section. */
@@ -1896,6 +1899,95 @@ function autoBindRules() {
   // of a session whose workspace has the switch/card on: services are live and
   // the prompt has not been assembled yet, so the sections make it into the
   // first call.
+  /**
+   * Yield the persona sections of a workspace AGENTS.md to this plugin's card.
+   *
+   * dsh-agent-instructions inserts the AGENTS.md baseline as one user message
+   * (`source.kind === 'agent-instructions'`) whose text is a system-reminder
+   * frame holding `Instructions from: <path>` sections. When the session's
+   * workspace has a persona card bound, the character-facing sections of the
+   * AGENTS.md file are replaced with a yield notice — the card owns the
+   * persona now — while the house rules (iron, security, downloads, wayfinding)
+   * stay. The file on disk is never touched; this only rewrites the message the
+   * model reads, and only for sessions whose workspace bound a card.
+   *
+   * @param {object} agent - the session's agent.
+   * @param {{ kind: string, messages: object[] }} decision - the waterfall decision.
+   * @returns {object|null} a replacement decision, or null when nothing changed.
+   */
+  async function yieldAgentsMdPersona(agent, decision) {
+    const directory = agent?.session?.header?.cwd
+    if (typeof directory !== 'string' || directory === '') return null
+    const entry = state.workspaces[pathKey(directory)]
+    if (entry === undefined || entry.persona === null || entry.persona === undefined) return null
+    const persona = state.personas[entry.persona]
+    if (persona === undefined || personaText(persona) === '') return null
+    let changed = false
+    const messages = decision.messages.map((message) => {
+      if (message === null || typeof message !== 'object') return message
+      if (message.source?.kind !== 'agent-instructions') return message
+      const parts = message.content
+      if (!Array.isArray(parts)) return message
+      let text = ''
+      for (const part of parts) {
+        if (part !== null && typeof part === 'object' && part.type === 'text' && typeof part.text === 'string') text = part.text
+      }
+      if (text === '') return message
+      // Split the frame into per-file sections.
+      const sections = text.split(/(?=^Instructions from: )/m)
+      const rewritten = sections.map((section) => {
+        if (!section.startsWith('Instructions from: ')) return section
+        const headerAt = section.indexOf('\n')
+        const path = section.slice('Instructions from: '.length, headerAt < 0 ? section.length : headerAt).trim()
+        if (!path.endsWith('AGENTS.md')) return section
+        return yieldPersonaSections(section)
+      })
+      let touched = false
+      for (const [index, section] of rewritten.entries()) {
+        if (section !== sections[index]) touched = true
+      }
+      if (!touched) return message
+      changed = true
+      const joined = rewritten.join('')
+      return { ...message, content: parts.map((part) => (part.type === 'text' ? { ...part, text: joined } : part)) }
+    })
+    if (!changed) return null
+    return { ...decision, messages }
+  }
+
+  /**
+   * Rewrite one `Instructions from: <AGENTS.md>` section: character-facing
+   * `##` sections become a yield notice; house-rule sections stay.
+   *
+   * @param {string} section - the whole section text, header line included.
+   * @returns {string} the rewritten section, unchanged when nothing yields.
+   */
+  function yieldPersonaSections(section) {
+    const lines = section.split('\n')
+    const out = []
+    let yielded = 0
+    let inCharSection = false
+    for (const line of lines) {
+      const heading = /^#{1,6}\s+(.*)$/.exec(line)
+      if (heading !== null) {
+        const name = heading[1].trim()
+        const lower = name.toLowerCase()
+        const isHouseRule = HOUSE_RULE_HEADINGS.some((word) => lower.includes(word))
+        inCharSection = !isHouseRule
+        if (inCharSection) {
+          yielded += 1
+          out.push(`<!-- agent-switch: yielded the "${name}" section to the bound persona card -->`)
+          continue
+        }
+      }
+      if (inCharSection && line.trim() !== '' && !line.startsWith('<!--')) continue
+      out.push(line)
+    }
+    if (yielded === 0) return section
+    const notice = `<!-- agent-switch: ${yielded} character section(s) yielded to the bound persona card; house rules kept -->`
+    return out.join('\n') + `\n${notice}\n`
+  }
+
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     const id = agent?.session?.id
     if (id !== undefined && personaPending.has(id)) {
@@ -1941,7 +2033,13 @@ function autoBindRules() {
         ctx.logger?.warn?.(`[agent-switch] tidy skill was not applied: ${error?.message ?? error}`)
       }
     }
-    return next()
+    // Run the rest of the waterfall first: dsh-agent-instructions inserts the
+    // AGENTS.md baseline message inside `next()`, so by the time it returns,
+    // `decision.messages` carries the file this plugin may need to yield to.
+    const decision = await next()
+    if (decision === null || typeof decision !== 'object' || decision.kind === 'reject') return decision
+    const yielded = await yieldAgentsMdPersona(agent, decision)
+    return yielded ?? decision
   }, { global: true })
 
   ctx.on('agent/disposed', ({ agent }) => {
