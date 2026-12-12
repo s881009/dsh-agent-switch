@@ -1,3 +1,14 @@
+## 1.1.0 — 2026-12-12
+
+Live2D 从「能存」走到「能动」，舞台页签放开：
+
+- **Live2D 导入与管理**（1.1 起）：卡编辑器加 Live2D 折叠项——上传模型文件夹（`.model3.json` 入口 + 贴图 + 动作/表情），清单读取入口文件与文件数；删卡连带删模型目录。
+- **舞台页签**： pixi canvas 加载卡内 Live2D 模型，走动或固定，几段动作随机循环；脚本从插件自己的 `/stage` 路由来，不走 CDN。
+- **pixi 8 渲染修复**： pixi 8 调容器 onRender 回调不带参数，而 vendored pixi-live2d-display（1.4.0，pixi 6 时代）指望参数里有 renderer；没参数时第一帧就抛 TypeError、画布空白。修法：模型加载后 `model.renderer = app.renderer` 预置，`_onRenderCallback` 先读 `this.renderer` 不再问回调要。实测瑶光 Mao 模型走动 + 动作循环、画布像素非空。
+- **市场大卡片**： 头像 / 附带脚本标记 / 段数 / token；默认模板文案；手机端滚动修复。
+- **媒体路由修复**： Live2D 模型文件路径保留原样（URL 解码后原样使用），不再被 `idOf` 转小写剥字符——`Mao.model3.json` 在 Linux 上找得到了。
+- **vendor 四件套**： pixi 8.6.6 + pixi-live2d-display 1.4.0 + live2d.min.js + live2dcubismcore.min.js，全部随包分发。
+
 ## 1.0.0 — 2026-12-11
 
 第一个稳定版。从 0.6 到 0.14.1 的全部功能收口：
