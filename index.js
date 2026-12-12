@@ -2578,7 +2578,7 @@ function autoBindRules() {
           }
         })
       }
-      const dispose = webServer.register({ kind: 'prefix', path: prefix, handler })
+      const dispose = webServer.register({ kind: 'prefix', path: prefix, auth: 'anonymous', handler })
       ctx.logger?.info?.(`[agent-switch] settings API mounted at ${prefix} (state: ${stateFile})`)
       return dispose
     }, 'agent-switch.api')
