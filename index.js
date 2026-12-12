@@ -672,6 +672,8 @@ function mediaFileOf(personaId, slot) {
 const MEDIA_MAX_BYTES = 2 * 1024 * 1024
 /** One Live2D model file: textures and moc3 run bigger than a slot image. */
 const LIVE2D_MAX_FILE_BYTES = 16 * 1024 * 1024
+/** Settings-endpoint body ceiling: a whole Live2D model folder in one request. */
+const LIVE2D_BODY_LIMIT = 48 * 1024 * 1024
 
 async function storeMedia(personaId, slot, dataUrl) {
   const extension = dataUrlType(dataUrl)
@@ -1066,12 +1068,12 @@ async function listMarket() {
  * @param {import('node:http').IncomingMessage} req - the request.
  * @returns {Promise<unknown>} the parsed body.
  */
-async function readJsonBody(req) {
+async function readJsonBody(req, limit = BODY_LIMIT) {
   const chunks = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > BODY_LIMIT) throw new Error('request body too large')
+    if (size > limit) throw new Error('request body too large')
     chunks.push(chunk)
   }
   const body = Buffer.concat(chunks).toString('utf8').trim()
@@ -2402,13 +2404,22 @@ function autoBindRules() {
    */
   const serveMedia = async (req, res, rest) => {
     const parts = rest.split('/').filter((part) => part !== '')
-    if (parts.length !== 3) {
+    // A still slot is <persona>/<slot>/<file> (3 parts); a directory slot
+    // (live2d) carries a path inside the model folder, so anything from
+    // <persona>/<slot>/<a>/<b>/… is accepted and rejoined below.
+    if (parts.length < 3) {
       sendJson(res, 404, { ok: false, error: 'not found' })
       return
     }
-    const [personaId, slot, ...fileParts] = parts.map((part) => idOf(decodeURIComponent(part)) || part)
+    // personaId and slot are normalized ids; the file path is used verbatim
+    // (only URL-decoded) because model files are case-sensitive.
+    const [personaIdRaw, slotRaw, ...fileParts] = parts.map(decodeURIComponent)
+    const personaId = idOf(personaIdRaw) || personaIdRaw
+    const slot = idOf(slotRaw) || slotRaw
     // A still slot carries one file name; a directory slot (live2d) carries a
     // path inside the card's model folder, so the remaining parts rejoin.
+    // The path is used verbatim (only URL-decoded): idOf would lowercase it
+    // and break case-sensitive model files like Mao.model3.json.
     const fileName = fileParts.join('/')
     if (!MEDIA_SLOTS.includes(slot)) {
       sendJson(res, 404, { ok: false, error: 'unknown media slot' })
@@ -2544,7 +2555,10 @@ function autoBindRules() {
           if (req.method === 'POST') {
             let body
             try {
-              body = await readJsonBody(req)
+              // The settings API carries persona cards and Live2D model
+              // folders; a model folder is far bigger than a card, so the
+              // settings endpoint reads with a larger ceiling.
+              body = await readJsonBody(req, LIVE2D_BODY_LIMIT)
             } catch (error) {
               sendJson(res, 400, { ok: false, error: error?.message ?? 'invalid body' })
               return
