@@ -9,6 +9,14 @@ window.__ModuleLoader__.load({
     const API = '/agent-switch/api'
     const NS = 'agent-switch'
 
+    /**
+     * Whether the Live2D stage tab is offered. The stage is unfinished: the
+     * vendored pixi-live2d-display does not match the pixi 8 runtime yet, so
+     * the model loads but the canvas stays empty. Flip this to true once the
+     * renderer works.
+     */
+    const STAGE_ENABLED = false
+
     /** Set in apply(); the page reads the Host model catalog through it. */
     let clientCtx = null
 
@@ -833,6 +841,14 @@ window.__ModuleLoader__.load({
       const [stageStatus, setStageStatus] = useState('idle')
       const [stageError, setStageError] = useState('')
       const [stageWalking, setStageWalking] = useState(true)
+      // Bumped when the pixi app is ready: the model effect watches this
+      // counter instead of the status state, so the boot's own status flips
+      // never re-run (and cancel) the model load.
+      const [stageBootCount, setStageBootCount] = useState(0)
+      // The model effect reads the status through a ref: listing it as a
+      // dependency would re-run the effect when the boot itself flips the
+      // status to loading-model, cancelling the in-flight model load.
+      const stageStatusRef = useRef('idle')
       const stageCanvasRef = useRef(null)
       const stageRef = useRef(null)
 
@@ -904,8 +920,15 @@ window.__ModuleLoader__.load({
       // a hook that appears after them changes the hook count between renders
       // (React #310). The stageTab body below only reads these. `personas` is
       // derived further down, so the stage reads the list straight from `data`.
-      const stageCards = (Array.isArray(data?.personas) ? data.personas : [])
-        .filter((persona) => persona.media?.live2d !== null && persona.media?.live2d !== undefined)
+      // useMemo keeps the array identity stable across renders: the model
+      // effect lists it as a dependency, and a fresh array every render would
+      // re-run the effect (and cancel the in-flight model load) on every
+      // unrelated state change.
+      const stageCards = useMemo(
+        () => (Array.isArray(data?.personas) ? data.personas : [])
+          .filter((persona) => persona.media?.live2d !== null && persona.media?.live2d !== undefined),
+        [data],
+      )
 
       // Default the stage to the first card that carries a model.
       useEffect(() => {
@@ -925,6 +948,7 @@ window.__ModuleLoader__.load({
           document.head.appendChild(script)
         })
         const boot = async () => {
+          stageStatusRef.current = 'loading'
           setStageStatus('loading')
           setStageError('')
           try {
@@ -946,9 +970,13 @@ window.__ModuleLoader__.load({
             }
             const canvas = stageCanvasRef.current
             if (canvas === null) return
-            const app = new PIXI.Application({ view: canvas, width: 640, height: 400, backgroundAlpha: 0, antialias: true })
+            // pixi 8 builds the renderer asynchronously: construct, then init.
+            const app = new PIXI.Application()
+            await app.init({ view: canvas, width: 640, height: 400, backgroundAlpha: 0, antialias: true })
             stageRef.current = { app, PIXI, live2d, model: null, motions: [] }
+            stageStatusRef.current = 'ready'
             setStageStatus('ready')
+            setStageBootCount((count) => count + 1)
           } catch (failure) {
             if (!cancelled) {
               setStageError(String(failure?.message ?? failure))
@@ -962,13 +990,14 @@ window.__ModuleLoader__.load({
 
       // Load the picked card's model and start the loop.
       useEffect(() => {
-        if (stageStatus !== 'ready' || stageRef.current === null) return
+        if (stageStatusRef.current !== 'ready' || stageRef.current === null) return
         const stage = stageRef.current
         const card = stageCards.find((persona) => persona.id === stagePicked)
         if (card === undefined || card.media?.live2d === null || card.media?.live2d === undefined) return
         let cancelled = false
         const boot = async () => {
-          setStageStatus('loading-model')
+          // The foot reads stageStatusRef, so the boot does not flip the
+          // status state here (that would re-run effects watching it).
           try {
             const listing = await fetch(API, {
               method: 'POST',
@@ -997,13 +1026,15 @@ window.__ModuleLoader__.load({
             model.y = 220
             stage.app.stage.addChild(model)
             stage.motions = []
-            const groups = listing.model?.Groups
-            if (Array.isArray(groups)) {
-              for (const group of groups) {
-                if (Array.isArray(group) && typeof group[0] === 'string') stage.motions.push(group[0])
-              }
+            // Motion groups live under FileReferences.Motions (a map of
+            // group name → file list), not under the parameter Groups table.
+            const motions = listing.model?.FileReferences?.Motions
+            if (motions !== null && typeof motions === 'object') {
+              for (const name of Object.keys(motions)) stage.motions.push(name)
             }
+            stageStatusRef.current = 'model'
             setStageStatus('model')
+            setStageBootCount((count) => count + 1)
           } catch (failure) {
             if (!cancelled) {
               setStageError(String(failure?.message ?? failure))
@@ -1013,18 +1044,24 @@ window.__ModuleLoader__.load({
         }
         void boot()
         return () => { cancelled = true }
-      }, [stageStatus, stagePicked, stageCards])
+      }, [stagePicked, stageCards, stageBootCount])
 
       // The loop: walk or pin, and play a random motion when the model has one.
       useEffect(() => {
-        if (stageStatus !== 'model' || stageRef.current === null) return undefined
+        if (stageStatusRef.current !== 'model' || stageRef.current === null) return undefined
         const stage = stageRef.current
         const model = stage.model
         if (model === null) return undefined
         let raf = 0
         let direction = 1
         let nextMotion = 0
+        let lastTime = 0
         const tick = (time) => {
+          const dt = lastTime === 0 ? 16 : Math.min(time - lastTime, 100)
+          lastTime = time
+          // Live2D models rebuild their drawables and advance motions inside
+          // update(); without it the model stays an empty container.
+          try { model.update(dt / 1000) } catch { /* a rig without motions is fine */ }
           if (stageWalking) {
             model.x += direction * 0.6
             if (model.x > 560) direction = -1
@@ -1035,11 +1072,14 @@ window.__ModuleLoader__.load({
             nextMotion = time + 4000 + Math.random() * 4000
             try { model.motion(name) } catch { /* a motion the rig lacks is fine */ }
           }
+          // pixi 8's canvas renderer does not render on its own ticker:
+          // draw the stage every frame.
+          stage.app.renderer.render(stage.app.stage)
           raf = requestAnimationFrame(tick)
         }
         raf = requestAnimationFrame(tick)
         return () => cancelAnimationFrame(raf)
-      }, [stageStatus, stageWalking])
+      }, [stageWalking, stageBootCount])
 
       useEffect(() => {
         let live = true
@@ -2085,10 +2125,10 @@ window.__ModuleLoader__.load({
             style: { width: '100%', maxWidth: '640px', height: '400px', background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.08))', borderRadius: '10px', touchAction: 'pan-y' },
           }),
           h('div', { className: 'wd-foot' },
-            stageStatus === 'loading' ? t('stageLoadingScripts')
-              : stageStatus === 'loading-model' ? t('stageLoadingModel')
-              : stageStatus === 'failed' ? stageError
-              : stageStatus === 'model' ? (stageRef.current?.motions?.length ?? 0) > 0 ? t('stageRunning') : t('stageRunningNoMotion')
+            stageStatusRef.current === 'loading' ? t('stageLoadingScripts')
+              : stageStatusRef.current === 'loading-model' ? t('stageLoadingModel')
+              : stageStatusRef.current === 'failed' ? stageError
+              : stageStatusRef.current === 'model' ? (stageRef.current?.motions?.length ?? 0) > 0 ? t('stageRunning') : t('stageRunningNoMotion')
               : stageError || '—'),
         )
       })()
@@ -2422,13 +2462,19 @@ window.__ModuleLoader__.load({
             'aria-selected': tab === 'market' ? 'true' : 'false',
             onClick: () => setTab('market'),
           }, t('tabMarket')),
-          h('button', {
-            type: 'button',
-            role: 'tab',
-            className: 'wd-tab',
-            'aria-selected': tab === 'stage' ? 'true' : 'false',
-            onClick: () => setTab('stage'),
-          }, t('tabStage')),
+          // The Live2D stage is still being built (the vendored
+          // pixi-live2d-display does not match pixi 8 yet, so the model loads
+          // but never draws). The tab stays hidden until that lands; the code
+          // below is kept so the stage can come back with one flag.
+          STAGE_ENABLED
+            ? h('button', {
+              type: 'button',
+              role: 'tab',
+              className: 'wd-tab',
+              'aria-selected': tab === 'stage' ? 'true' : 'false',
+              onClick: () => setTab('stage'),
+            }, t('tabStage'))
+            : null,
         ),
         tab === 'workspace'
           ? workspaceTab
