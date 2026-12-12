@@ -10,12 +10,11 @@ window.__ModuleLoader__.load({
     const NS = 'agent-switch'
 
     /**
-     * Whether the Live2D stage tab is offered. The stage is unfinished: the
-     * vendored pixi-live2d-display does not match the pixi 8 runtime yet, so
-     * the model loads but the canvas stays empty. Flip this to true once the
-     * renderer works.
+     * Whether the Live2D stage tab is offered. The pixi 8 / pixi-live2d-display
+     * mismatch is fixed by seeding the model's renderer (see the model-load
+     * effect); the tab shows once the stage draws on a real page.
      */
-    const STAGE_ENABLED = false
+    const STAGE_ENABLED = true
 
     /** Set in apply(); the page reads the Host model catalog through it. */
     let clientCtx = null
@@ -1019,6 +1018,14 @@ window.__ModuleLoader__.load({
             const model = await stage.live2d.Live2DModel.from(url)
             if (cancelled) return
             if (stage.model !== null) stage.app.stage.removeChild(stage.model)
+            // pixi 8 calls a container's onRender callback with no argument,
+            // while the vendored pixi-live2d-display (1.4.0, built for pixi 6)
+            // expects the renderer there and stores it via setRenderer(). With
+            // no argument its isWebGLRenderer() throws on the first frame.
+            // Seed the renderer so the model never asks for it: _onRenderCallback
+            // reads `this.renderer || this.setRenderer(t)`, and a seeded renderer
+            // with a live `gl` passes its isWebGLRenderer() check.
+            model.renderer = stage.app.renderer
             stage.model = model
             model.anchor.set(0.5, 0.5)
             model.scale.set(0.22)
@@ -2462,10 +2469,9 @@ window.__ModuleLoader__.load({
             'aria-selected': tab === 'market' ? 'true' : 'false',
             onClick: () => setTab('market'),
           }, t('tabMarket')),
-          // The Live2D stage is still being built (the vendored
-          // pixi-live2d-display does not match pixi 8 yet, so the model loads
-          // but never draws). The tab stays hidden until that lands; the code
-          // below is kept so the stage can come back with one flag.
+          // The Live2D stage tab: shown once the stage draws (the pixi 8
+          // renderer-seed fix landed); the code below stays behind the flag so
+          // the stage can be hidden again with one edit.
           STAGE_ENABLED
             ? h('button', {
               type: 'button',
