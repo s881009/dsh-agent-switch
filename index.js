@@ -2335,6 +2335,33 @@ function autoBindRules() {
     })
   })
 
+  // ── Keep a session's model switch out of the deployment default ───────────
+  // dsh 0.3's session controller saves every manual model selection as the
+  // deployment default (`agentDefaultModel.saveSelection`, fire-and-forget).
+  // That is what makes the settings switch and the per-session model picker
+  // share one value. The settings controller legitimately uses the same call,
+  // so the guard only drops the session-controller frame; the plugin's own
+  // "system default" write still goes through.
+  ctx.inject(['agentDefaultModel'], (scoped) => {
+    const service = scoped.get('agentDefaultModel')
+    if (service === undefined || typeof service.saveSelection !== 'function') return
+    const original = service.saveSelection.bind(service)
+    const guarded = async (next) => {
+      const stack = new Error('agent-switch model guard').stack ?? ''
+      if (stack.includes('dsh-api-session-controller')) {
+        ctx.logger?.debug?.('[agent-switch] session model switch left the deployment default alone')
+        return
+      }
+      return original(next)
+    }
+    scoped.effect(() => {
+      service.saveSelection = guarded
+      return () => {
+        if (service.saveSelection === guarded) service.saveSelection = original
+      }
+    }, 'agent-switch.model-default-guard')
+  })
+
   // ── The workspace-tidy skill ────────────────────────────────────────────
   // The plugin ships one runtime skill: the house's workspace-tidy rules,
   // condensed from what the household actually does (tools/ layering,

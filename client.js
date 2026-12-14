@@ -57,6 +57,7 @@ window.__ModuleLoader__.load({
       stageWalk: '走动',
       stageLoadingScripts: '舞台脚本加载中…',
       stageLoadingModel: '模型加载中…',
+      stageScale: '模型大小',
       stageRunning: '舞台上：走动 + 动作随机循环',
       stageRunningNoMotion: '舞台上：走动（模型没声明动作组，只有 Idle）',
       marketHint: '随插件发布的只读模板：看全文 → 导入成人设卡。改内容就升版本，旧版本留在 git 里。',
@@ -227,6 +228,7 @@ window.__ModuleLoader__.load({
       stageWalk: 'Walk',
       stageLoadingScripts: 'Loading stage scripts…',
       stageLoadingModel: 'Loading model…',
+      stageScale: 'Model size',
       stageRunning: 'On stage: walking + random motion loop',
       stageRunningNoMotion: 'On stage: walking (the model declares no motion groups, Idle only)',
       marketHint: 'Read-only templates shipped with the plugin: preview the full text, then import it as a persona card.',
@@ -559,7 +561,34 @@ window.__ModuleLoader__.load({
 .wd-checks-all{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;font-weight:550}
 .wd-empty{font-size:12.5px;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
 .wd-foot{font-size:11.5px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.8));margin-top:2px;word-break:break-all}
+.wd-ws-split{display:grid;grid-template-columns:minmax(190px,.85fr) minmax(320px,1.6fr);gap:16px;min-width:0;align-items:start}
+.wd-ws-list{display:flex;flex-direction:column;gap:3px;max-height:430px;overflow-y:auto;padding-right:4px;min-width:0}
+.wd-ws-item{display:flex;flex-direction:column;gap:1px;text-align:left;border:1px solid transparent;background:transparent;
+  border-radius:9px;padding:8px 10px;cursor:pointer;font:inherit;min-width:0;color:inherit}
+.wd-ws-item:hover{background:rgba(128,128,128,.09)}
+.wd-ws-item.on{background:rgba(128,128,128,.14);border-color:var(--dsw-alias-border-l2,rgba(128,128,128,.28))}
+.wd-ws-item.on .wd-name{font-weight:600}
+.wd-ws-detail{border-left:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));padding-left:16px;
+  display:flex;flex-direction:column;gap:14px;min-width:0}
+.wd-ws-detail-head{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wd-ws-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+.wd-ws-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.wd-detail-label{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;
+  color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85))}
+.wd-modal-mask{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.34);display:flex;align-items:flex-start;
+  justify-content:center;padding:5vh 16px;overflow-y:auto;box-sizing:border-box}
+.wd-modal{width:100%;max-width:720px;box-shadow:0 24px 60px rgba(0,0,0,.32);background:var(--dsw-alias-bg-layer-1,#fff)}
+.wd-collapse-head{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;padding:0;
+  font:inherit;color:inherit;cursor:pointer;text-align:left}
+.wd-collapse-body{padding-top:12px;display:flex;flex-direction:column;gap:12px}
+.wd-scale{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;
+  color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
+.wd-scale input[type="range"]{width:110px;accent-color:var(--dsw-alias-brand-primary,#3b82f6);cursor:pointer}
 @media (max-width:760px){
+  .wd-ws-split{grid-template-columns:1fr}
+  .wd-ws-list{max-height:190px}
+  .wd-ws-detail{border-left:0;padding-left:0;border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));padding-top:14px}
+  .wd-ws-fields{grid-template-columns:1fr}
   .wd-page{max-width:100%;padding:12px 12px 24px}
   .wd-head{flex-direction:column;gap:6px}
   .wd-tabs{width:100%}
@@ -816,6 +845,8 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [note, setNote] = useState('')
       const [tab, setTab] = useState('workspace')
+      /** The workspace picked in the settings list; '' follows the first row. */
+      const [activeWorkspace, setActiveWorkspace] = useState('')
       /** `null` = editor closed; otherwise the draft being edited/created. */
       const [draft, setDraft] = useState(null)
       /** The persona card editor's draft. */
@@ -840,6 +871,8 @@ window.__ModuleLoader__.load({
       const [stageStatus, setStageStatus] = useState('idle')
       const [stageError, setStageError] = useState('')
       const [stageWalking, setStageWalking] = useState(true)
+      /** Live2D display scale; the model's own unit size varies per folder. */
+      const [stageScale, setStageScale] = useState(0.1)
       // Bumped when the pixi app is ready: the model effect watches this
       // counter instead of the status state, so the boot's own status flips
       // never re-run (and cancel) the model load.
@@ -890,10 +923,11 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      // Fetch the market when its tab opens, or when it has never been loaded.
+      // The market lives inside the persona tab now, so it is preloaded once
+      // the page opens; the group's count is otherwise unknown until expanded.
       useEffect(() => {
-        if (tab === 'market' && marketList === null) void loadMarket()
-      }, [tab, marketList, loadMarket])
+        if (marketList === null) void loadMarket()
+      }, [marketList, loadMarket])
 
       /** Parse one external source through the host and keep the draft. */
       const parseExternal = useCallback(async (kind, payload) => {
@@ -1028,7 +1062,7 @@ window.__ModuleLoader__.load({
             model.renderer = stage.app.renderer
             stage.model = model
             model.anchor.set(0.5, 0.5)
-            model.scale.set(0.22)
+            model.scale.set(0.1)
             model.x = 320
             model.y = 220
             stage.app.stage.addChild(model)
@@ -1052,6 +1086,14 @@ window.__ModuleLoader__.load({
         void boot()
         return () => { cancelled = true }
       }, [stagePicked, stageCards, stageBootCount])
+
+      // Display scale is a view preference, not a model property: apply it
+      // whenever the slider moves, without reloading the model.
+      useEffect(() => {
+        const stage = stageRef.current
+        if (stage === null || stage.model === null || stage.model === undefined) return
+        stage.model.scale.set(stageScale)
+      }, [stageScale, stageBootCount])
 
       // The loop: walk or pin, and play a random motion when the model has one.
       useEffect(() => {
@@ -1284,97 +1326,82 @@ window.__ModuleLoader__.load({
           ),
           rows.length === 0
             ? h('div', { className: 'wd-empty' }, t('empty'))
-            : h('div', { className: 'wd-table' },
-                h('div', { className: 'wd-colhead' },
-                  h('span', null, t('columnWorkspace')),
-                  h('span', null, label('model', t('fieldModel'))),
-                  h('span', null, label('preset', t('fieldPreset'))),
-                  h('span', null, label('permission', t('fieldPermission'))),
-                  h('span', null, label('persona', t('fieldPersona'))),
-                  h('span', null, t('fieldAutoBind')),
-                  h('span', null, t('fieldTidy')),
-                ),
-                rows.map((row) =>
-                  h('div', { key: row.path, className: 'wd-row' },
-                    h('div', { className: 'wd-id' },
-                      h('div', { className: 'wd-name', title: row.path }, row.title === '' ? row.path : row.title),
-                      h('div', { className: 'wd-path' }, row.path),
-                      row.title === '' ? h('div', { className: 'wd-empty', style: { fontSize: '11.5px' } }, t('orphan')) : null,
+            : (() => {
+                const current = rows.find((row) => row.path === activeWorkspace) ?? rows[0]
+                const setRow = (action, value) => void post({ action, path: current.path, ...value })
+                const field = (title, control, icon) => h('div', { className: 'wd-ws-field' },
+                  h('span', { className: 'wd-detail-label' }, icon === undefined ? null : h(Icon, { name: icon }), title),
+                  control,
+                )
+                return h('div', { className: 'wd-ws-split' },
+                  h('div', { className: 'wd-ws-list', role: 'list' },
+                    rows.map((row) => h('button', {
+                      key: row.path,
+                      type: 'button',
+                      role: 'listitem',
+                      className: `wd-ws-item${row.path === current.path ? ' on' : ''}`,
+                      onClick: () => setActiveWorkspace(row.path),
+                    },
+                    h('span', { className: 'wd-name', title: row.path }, row.title === '' ? row.path : row.title),
+                    h('span', { className: 'wd-path' }, row.path),
+                    )),
+                  ),
+                  h('div', { className: 'wd-ws-detail' },
+                    h('div', { className: 'wd-ws-detail-head' },
+                      h('div', { className: 'wd-name' }, current.title === '' ? current.path : current.title),
+                      h('div', { className: 'wd-path' }, current.path),
+                      current.title === '' ? h('div', { className: 'wd-empty', style: { fontSize: '11.5px' } }, t('orphan')) : null,
                     ),
-                    h('div', { className: 'wd-cell' },
-                      h('span', { className: 'wd-field-label' }, label('model', t('fieldModel'))),
-                      h(ModelSelect, {
-                        value: row.settings,
+                    h('div', { className: 'wd-ws-fields' },
+                      field(t('fieldModel'), h(ModelSelect, {
+                        value: current.settings,
                         emptyLabel: t('inheritModel'),
                         disabled: busy,
-                        onChange: (selection) => void post({ action: 'set-workspace', path: row.path, settings: selection }),
-                      }),
-                    ),
-                    h('div', { className: 'wd-cell' },
-                      h('span', { className: 'wd-field-label' }, label('preset', t('fieldPreset'))),
-                      h(Select, {
+                        onChange: (selection) => setRow('set-workspace', { settings: selection }),
+                      }), 'model'),
+                      field(t('fieldPreset'), h(Select, {
                         options: presetOptions,
-                        value: row.agentPreset,
+                        value: current.agentPreset,
                         disabled: busy,
                         emptyLabel: t('inheritPreset'),
-                        onChange: (value) => void post({ action: 'set-workspace-preset', path: row.path, preset: value }),
-                      }),
-                    ),
-                    h('div', { className: 'wd-cell' },
-                      h('span', { className: 'wd-field-label' }, label('permission', t('fieldPermission'))),
-                      h(Select, {
+                        onChange: (value) => setRow('set-workspace-preset', { preset: value }),
+                      }), 'preset'),
+                      field(t('fieldPermission'), h(Select, {
                         options: permissionOptions,
-                        value: row.permissionPreset,
+                        value: current.permissionPreset,
                         disabled: busy || permissionOptions.length === 0,
                         emptyLabel: t('inheritPermission'),
-                        onChange: (value) => void post({ action: 'set-workspace-permission', path: row.path, preset: value }),
-                      }),
-                    ),
-                    h('div', { className: 'wd-cell' },
-                      h('span', { className: 'wd-field-label' }, label('persona', t('fieldPersona'))),
-                      h(Select, {
+                        onChange: (value) => setRow('set-workspace-permission', { preset: value }),
+                      }), 'permission'),
+                      field(t('fieldPersona'), h(Select, {
                         options: personaOptions,
-                        value: row.persona,
+                        value: current.persona,
                         disabled: busy,
                         emptyLabel: t('inheritPersona'),
-                        onChange: (value) => void post({ action: 'set-workspace-persona', path: row.path, persona: value }),
-                      }),
-                    ),
-                    h('div', { className: 'wd-cell' },
-                      h('span', { className: 'wd-field-label' }, t('fieldAutoBind')),
-                      h('label', { className: 'wd-toggle', title: t('autoBindHint') },
+                        onChange: (value) => setRow('set-workspace-persona', { persona: value }),
+                      }), 'persona'),
+                      field(t('fieldAutoBind'), h('label', { className: 'wd-toggle', title: t('autoBindHint') },
                         h('input', {
                           type: 'checkbox',
-                          checked: row.autoBind === true,
+                          checked: current.autoBind === true,
                           disabled: busy,
-                          onChange: (event) => void post({
-                            action: 'set-workspace-autobind',
-                            path: row.path,
-                            value: event.currentTarget.checked,
-                          }),
+                          onChange: (event) => setRow('set-workspace-autobind', { value: event.currentTarget.checked }),
                         }),
-                        h('span', { className: 'wd-toggle-text' }, row.autoBind === true ? '开' : '关'),
-                      ),
-                    ),
-                    h('div', { className: 'wd-cell' },
-                      h('span', { className: 'wd-field-label' }, t('fieldTidy')),
-                      h('label', { className: 'wd-toggle', title: t('tidyHint') },
+                        h('span', { className: 'wd-toggle-text' }, current.autoBind === true ? '开' : '关'),
+                      )),
+                      field(t('fieldTidy'), h('label', { className: 'wd-toggle', title: t('tidyHint') },
                         h('input', {
                           type: 'checkbox',
-                          checked: row.tidy === true,
+                          checked: current.tidy === true,
                           disabled: busy,
-                          onChange: (event) => void post({
-                            action: 'set-workspace-tidy',
-                            path: row.path,
-                            value: event.currentTarget.checked,
-                          }),
+                          onChange: (event) => setRow('set-workspace-tidy', { value: event.currentTarget.checked }),
                         }),
-                        h('span', { className: 'wd-toggle-text' }, row.tidy === true ? '开' : '关'),
-                      ),
+                        h('span', { className: 'wd-toggle-text' }, current.tidy === true ? '开' : '关'),
+                      )),
                     ),
                   ),
-                ),
-              ),
+                )
+              })(),
           h('div', { className: 'wd-foot' }, `${t('stateFile')}：${data.stateFile}`),
         ),
       ]
@@ -1727,60 +1754,70 @@ window.__ModuleLoader__.load({
         ...personaTree,
 
         h('section', { key: 'persona-import', className: 'wd-card' },
-          h('div', { className: 'wd-card-head' },
-            h('div', null,
-              h('div', { className: 'wd-card-title' }, t('importRole')),
-              h('div', { className: 'wd-card-hint' }, t('importRoleHint')),
-            ),
+          h('button', {
+            type: 'button',
+            className: 'wd-collapse-head',
+            'aria-expanded': personaOpen.import === true ? 'true' : 'false',
+            onClick: () => setPersonaOpen({ ...personaOpen, import: personaOpen.import !== true }),
+          },
+          h('span', { className: 'wd-tree-caret', style: { transform: personaOpen.import === true ? 'rotate(90deg)' : 'none' } },
+            h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+              h('path', { d: 'M6 3.5 10.5 8 6 12.5' }))),
+          h('span', { className: 'wd-tree-name' }, t('importRole')),
+          h('span', { className: 'wd-tree-hint' }, t('importRoleHint')),
           ),
-          roleCandidates.length === 0
-            ? h('div', { className: 'wd-empty' }, '—')
-            : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px' } },
-                h('select', {
-                  className: 'wd-select',
-                  id: 'wd-role-pick',
-                  defaultValue: '',
-                },
-                h('option', { value: '' }, t('importPick')),
-                roleCandidates.map((role) => h('option', { key: role.id, value: role.id }, `${role.name || role.id}（${role.id}）`)),
+          personaOpen.import === true
+            ? h('div', { className: 'wd-collapse-body' },
+                roleCandidates.length === 0
+                  ? h('div', { className: 'wd-empty' }, '—')
+                  : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px' } },
+                      h('select', {
+                        className: 'wd-select',
+                        id: 'wd-role-pick',
+                        defaultValue: '',
+                      },
+                      h('option', { value: '' }, t('importPick')),
+                      roleCandidates.map((role) => h('option', { key: role.id, value: role.id }, `${role.name || role.id}（${role.id}）`)),
+                      ),
+                      h('button', {
+                        type: 'button',
+                        className: 'wd-btn',
+                        disabled: busy,
+                        onClick: () => {
+                          const pick = document.getElementById('wd-role-pick')
+                          const roleId = pick === null ? '' : pick.value
+                          if (roleId === '') {
+                            setNote(t('importPick'))
+                            return
+                          }
+                          void post({ action: 'import-role', roleId }).then((ok) => { if (ok) setNote(t('presetSaved')) })
+                        },
+                      }, t('doImport')),
+                    ),
+                h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px', marginTop: '8px' } },
+                  h('input', {
+                    className: 'wd-input',
+                    id: 'wd-agents-path',
+                    placeholder: t('importAgentsPlaceholder'),
+                    style: { flex: '1 1 auto' },
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'wd-btn',
+                    disabled: busy,
+                    onClick: () => {
+                      const input = document.getElementById('wd-agents-path')
+                      const path = input === null ? '' : input.value.trim()
+                      if (path === '') {
+                        setNote(t('importAgentsPlaceholder'))
+                        return
+                      }
+                      void post({ action: 'import-agents-md', path }).then((ok) => { if (ok) setNote(t('presetSaved')) })
+                    },
+                  }, t('importAgents')),
                 ),
-                h('button', {
-                  type: 'button',
-                  className: 'wd-btn',
-                  disabled: busy,
-                  onClick: () => {
-                    const pick = document.getElementById('wd-role-pick')
-                    const roleId = pick === null ? '' : pick.value
-                    if (roleId === '') {
-                      setNote(t('importPick'))
-                      return
-                    }
-                    void post({ action: 'import-role', roleId }).then((ok) => { if (ok) setNote(t('presetSaved')) })
-                  },
-                }, t('doImport')),
-              ),
-          h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px', marginTop: '8px' } },
-            h('input', {
-              className: 'wd-input',
-              id: 'wd-agents-path',
-              placeholder: t('importAgentsPlaceholder'),
-              style: { flex: '1 1 auto' },
-            }),
-            h('button', {
-              type: 'button',
-              className: 'wd-btn',
-              disabled: busy,
-              onClick: () => {
-                const input = document.getElementById('wd-agents-path')
-                const path = input === null ? '' : input.value.trim()
-                if (path === '') {
-                  setNote(t('importAgentsPlaceholder'))
-                  return
-                }
-                void post({ action: 'import-agents-md', path }).then((ok) => { if (ok) setNote(t('presetSaved')) })
-              },
-            }, t('importAgents')),
-          ),
+              )
+            : null,
         ),
 
         lorePane,
@@ -2095,6 +2132,26 @@ window.__ModuleLoader__.load({
         externalImportPane,
       ]
 
+      // The market is a source for persona cards, not a separate destination.
+      // One collapsed group keeps the persona page short without hiding it.
+      const marketOpen = personaOpen.market === true
+      const marketBlock = h('section', { key: 'market', className: 'wd-card' },
+        h('button', {
+          type: 'button',
+          className: 'wd-collapse-head',
+          'aria-expanded': marketOpen ? 'true' : 'false',
+          onClick: () => setPersonaOpen({ ...personaOpen, market: !marketOpen }),
+        },
+        h('span', { className: 'wd-tree-caret', style: { transform: marketOpen ? 'rotate(90deg)' : 'none' } },
+          h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+            h('path', { d: 'M6 3.5 10.5 8 6 12.5' }))),
+        h('span', { className: 'wd-tree-name' }, t('tabMarket')),
+        h('span', { className: 'wd-tree-count' }, marketList === null ? '…' : `${marketEntries.length}`),
+        h('span', { className: 'wd-tree-hint' }, t('marketHint')),
+        ),
+        marketOpen ? h('div', { className: 'wd-collapse-body' }, ...marketTab) : null,
+      )
+
       // ── stage tab ────────────────────────────────────────────────────────
       // The Live2D stage: a pixi canvas that loads the model folder a card
       // carries, walks it or pins it in place, and loops a few of its motions
@@ -2125,6 +2182,18 @@ window.__ModuleLoader__.load({
                     onChange: (event) => setStageWalking(event.currentTarget.checked),
                   }),
                   t('stageWalk'),
+                ),
+                h('label', { className: 'wd-scale' },
+                  t('stageScale'),
+                  h('input', {
+                    type: 'range',
+                    min: '0.03',
+                    max: '0.5',
+                    step: '0.01',
+                    value: String(stageScale),
+                    onChange: (event) => setStageScale(Number(event.currentTarget.value)),
+                  }),
+                  h('span', { className: 'wd-tag' }, `${Math.round(stageScale * 100)}%`),
                 ),
               ),
           h('canvas', {
@@ -2318,7 +2387,11 @@ window.__ModuleLoader__.load({
       })()
 
       // ── the create/edit panel ─────────────────────────────────────────────
-      const editor = draft === null ? null : h('section', { className: 'wd-card' },
+      const editor = draft === null ? null : h('div', {
+        className: 'wd-modal-mask',
+        onClick: (event) => { if (event.target === event.currentTarget) setDraft(null) },
+      },
+        h('section', { className: 'wd-card wd-modal', role: 'dialog', 'aria-modal': 'true' },
         h('div', { className: 'wd-card-head' },
           h('div', null,
             h('div', { className: 'wd-card-title' }, draft.editing ? t('editTitle') : t('newTitle')),
@@ -2429,6 +2502,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'wd-btn', onClick: () => setDraft(null) }, t('cancel')),
           ),
         ),
+        ),
       )
 
       return h('div', { className: 'wd-page' },
@@ -2462,13 +2536,6 @@ window.__ModuleLoader__.load({
             'aria-selected': tab === 'persona' ? 'true' : 'false',
             onClick: () => setTab('persona'),
           }, t('tabPersona')),
-          h('button', {
-            type: 'button',
-            role: 'tab',
-            className: 'wd-tab',
-            'aria-selected': tab === 'market' ? 'true' : 'false',
-            onClick: () => setTab('market'),
-          }, t('tabMarket')),
           // The Live2D stage tab: shown once the stage draws (the pixi 8
           // renderer-seed fix landed); the code below stays behind the flag so
           // the stage can be hidden again with one edit.
@@ -2486,11 +2553,9 @@ window.__ModuleLoader__.load({
           ? workspaceTab
           : tab === 'presets'
             ? [...presetTab, editor ?? null]
-            : tab === 'market'
-              ? marketTab
-              : tab === 'stage'
-                ? stageTab
-                : [...personaTab, personaEditor],
+            : tab === 'stage'
+              ? stageTab
+              : [...personaTab, marketBlock, personaEditor],
       )
     }
 
