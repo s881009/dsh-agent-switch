@@ -41,6 +41,8 @@ let personas = {}
 
 const DEFAULT_PREFIX = '/agent-switch'
 const STATE_VERSION = 3
+/** The presets DSH ships; the editing surface treats them as product-owned. */
+const OFFICIAL_PRESET_IDS = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
 const BODY_LIMIT = 256 * 1024
 /** Ceiling for one persona card's injected text; a card is re-sent every turn. */
 
@@ -200,6 +202,85 @@ function presetRows(tools) {
     }
   }
   return rows
+}
+
+/** Recursively collect plugin names from a plugin-row tree. */
+function collectPluginNames(rows, into) {
+  if (!Array.isArray(rows)) return
+  for (const row of rows) {
+    if (row === null || typeof row !== 'object') continue
+    // A group row carries the synthetic name `cordis:group`; only its children
+    // identify the tools inside, otherwise every group would match every key.
+    if (row.group !== true && typeof row.name === 'string') into.add(row.name)
+    if (Array.isArray(row.config)) collectPluginNames(row.config, into)
+  }
+}
+
+let TOOL_SIGNATURES = null
+/** Map each catalogue tool key to the plugin names that implement it. */
+function toolSignatures() {
+  if (TOOL_SIGNATURES !== null) return TOOL_SIGNATURES
+  TOOL_SIGNATURES = new Map()
+  for (const group of TOOL_CATALOG) {
+    for (const item of group.items) {
+      const names = new Set()
+      try { collectPluginNames(item.rows(), names) } catch { /* platform row failure: no signature */ }
+      TOOL_SIGNATURES.set(item.key, names)
+    }
+  }
+  return TOOL_SIGNATURES
+}
+
+/** @param {unknown} row @returns {string[]} catalogue tool keys this one row carries. */
+function pluginRowToolKeys(row) {
+  const names = new Set()
+  collectPluginNames([row], names)
+  if (names.size === 0) return []
+  const keys = []
+  for (const [key, signature] of toolSignatures()) {
+    for (const name of names) {
+      if (signature.has(name)) { keys.push(key); break }
+    }
+  }
+  return keys
+}
+
+/** @param {unknown} plugins @returns {string[]} catalogue keys present in a preset's plugins. */
+function toolKeysOfPlugins(plugins) {
+  const keys = new Set()
+  for (const row of Array.isArray(plugins) ? plugins : []) {
+    for (const key of pluginRowToolKeys(row)) keys.add(key)
+  }
+  return [...TOOL_KEYS].filter((key) => keys.has(key))
+}
+
+/**
+ * Rewrite only the catalogue-managed tool rows of an existing local preset.
+ * Persona, instructions, time-context and anything else stay untouched; a
+ * selected tool keeps its original row (and its custom config); a deselected
+ * one loses its row; a newly selected one gets the catalogue's default rows.
+ * @param {unknown} original - the preset's plugin rows as declared.
+ * @param {unknown} tools - requested catalogue keys.
+ * @returns {object[]} new plugin rows.
+ */
+function syncPresetPlugins(original, tools) {
+  const wanted = new Set(Array.isArray(tools) ? tools.filter((key) => TOOL_KEYS.has(key)) : [])
+  const rows = Array.isArray(original) ? original : []
+  const kept = []
+  for (const row of rows) {
+    const keys = pluginRowToolKeys(row)
+    if (keys.length > 0 && keys.every((key) => !wanted.has(key))) continue
+    kept.push(row)
+  }
+  const present = new Set(toolKeysOfPlugins(kept))
+  for (const group of TOOL_CATALOG) {
+    for (const item of group.items) {
+      if (typeof item.key !== 'string') continue
+      if (!wanted.has(item.key) || present.has(item.key)) continue
+      try { kept.push(...item.rows()) } catch { /* platform row unavailable */ }
+    }
+  }
+  return kept
 }
 
 // ── 人设卡 ──────────────────────────────────────────────────────────────────
@@ -915,6 +996,14 @@ function cleanPreset(raw) {
 }
 
 /** A stored state document with every field recovered defensively. */
+function cleanPresetOverride(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const name = text(raw.name)
+  if (name === '') return null
+  const tools = Array.isArray(raw.tools) ? [...new Set(raw.tools.map(text).filter((key) => TOOL_KEYS.has(key)))] : []
+  return { name: name.slice(0, 60), description: text(raw.description).slice(0, 200), tools }
+}
+
 function cleanState(raw) {
   const source = raw !== null && typeof raw === 'object' ? raw : {}
   const workspaces = {}
@@ -964,11 +1053,31 @@ function cleanState(raw) {
     const entry = cleanLoreEntry(raw4)
     if (entry !== null && lorebook[entry.id] === undefined) lorebook[entry.id] = entry
   }
+  const presetOverrides = {}
+  const storedOverrides = source.presetOverrides !== null && typeof source.presetOverrides === 'object' ? source.presetOverrides : {}
+  for (const [rawId, raw2] of Object.entries(storedOverrides)) {
+    const id = idOf(rawId)
+    if (id === '' || OFFICIAL_PRESET_IDS.has(id) || presets[id] !== undefined) continue
+    const override = cleanPresetOverride(raw2)
+    if (override !== null && presetOverrides[id] === undefined) presetOverrides[id] = override
+  }
+  const deletedPresets = {}
+  const storedDeleted = source.deletedPresets !== null && typeof source.deletedPresets === 'object' ? source.deletedPresets : {}
+  for (const [rawId, raw2] of Object.entries(storedDeleted)) {
+    const id = idOf(rawId)
+    if (id === '' || OFFICIAL_PRESET_IDS.has(id) || presets[id] !== undefined) continue
+    deletedPresets[id] = {
+      name: text(raw2?.name).slice(0, 60),
+      deletedAt: text(raw2?.deletedAt),
+    }
+  }
   return {
     version: STATE_VERSION,
     enabled: source.enabled !== false,
     workspaces,
     presets,
+    presetOverrides,
+    deletedPresets,
     personas,
     lorebook,
   }
@@ -985,6 +1094,8 @@ function serializeState(state) {
     enabled: state.enabled !== false,
     workspaces: { ...state.workspaces },
     presets: { ...state.presets },
+    presetOverrides: { ...(state.presetOverrides ?? {}) },
+    deletedPresets: { ...(state.deletedPresets ?? {}) },
     personas: { ...state.personas },
     lorebook: { ...state.lorebook },
   }
@@ -1111,7 +1222,7 @@ export function apply(ctx, config = {}) {
     : join(dshHome(), 'agent-switch.json')
 
   /** @type {{ version: number, enabled: boolean, workspaces: Record<string, { model: object|null, agentPreset: string|null, permissionPreset: string|null }>, presets: Record<string, { id: string, name: string, description: string, tools: string[] }> }} */
-  let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, personas: {}, lorebook: {} }
+  let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, presetOverrides: {}, deletedPresets: {}, personas: {}, lorebook: {} }
   let saving = Promise.resolve()
 
   const ready = (async () => {
@@ -1177,6 +1288,12 @@ export function apply(ctx, config = {}) {
 
   /** @type {Map<string, () => Promise<void>>} preset id → disposer. */
   const registered = new Map()
+  /** Native definitions captured before this process first overrode a local preset. */
+  const basePresetConfigs = new Map()
+  /** Original configs kept in memory so a deletion can be undone before the next restart. */
+  const deletedPresetConfigs = new Map()
+  const appliedOverrides = new Set()
+  const appliedDeleted = new Set()
   /** @type {Map<string, () => void>} session id → persona section disposer. */
   const personaDisposers = new Map()
   /** Session id → the workspace-tidy section disposer, same ownership as personas. */
@@ -1232,12 +1349,124 @@ export function apply(ctx, config = {}) {
     for (const preset of Object.values(state.presets)) await registerPreset(preset)
   }
 
-  /** @returns {Promise<Array<{ id: string, name?: string, description?: string, broken?: string }>>} the roster. */
+  /** Mark a replaced/removed registry record's live generation for cleanup. */
+  function retirePresetRecord(record) {
+    const generation = record?.generation
+    if (generation === undefined || generation === null) return
+    generation.retired = true
+    try {
+      const registry = ctx.get('agentPresets')
+      const collected = registry?.collect?.(generation)
+      if (collected !== undefined && typeof collected.catch === 'function') collected.catch(() => {})
+    } catch {
+      /* best effort only */
+    }
+  }
+
+  /** A preset owned by a local bundle: not a DSH product preset and not our wd- custom one. */
+  function isEditableLocalPreset(id) {
+    return id !== '' && !OFFICIAL_PRESET_IDS.has(id) && state.presets[id] === undefined
+  }
+
+  /**
+   * Replace a local preset's definition in the registry with our override:
+   * name/description/tool set change; custom persona rows and unknown plugins
+   * are preserved verbatim. Active sessions keep their old generation.
+   */
+  async function applyPresetOverride(id, override, force = false) {
+    const registry = ctx.get('agentPresets')
+    if (registry?.definitions === undefined) return false
+    if (OFFICIAL_PRESET_IDS.has(id) || state.presets[id] !== undefined) return false
+    if (!force && appliedOverrides.has(id)) return true
+    let base = basePresetConfigs.get(id)
+    const record = registry.definitions.get(id)
+    if (base === undefined) {
+      if (record === undefined) return false
+      base = record.config
+      basePresetConfigs.set(id, base)
+    }
+    const next = {
+      ...base,
+      name: override.name,
+      ...(override.description === undefined || override.description === '' ? {} : { description: override.description }),
+      plugins: syncPresetPlugins(base.plugins, override.tools),
+    }
+    if (record !== undefined) {
+      registry.definitions.delete(id)
+      retirePresetRecord(record)
+    }
+    await registry.register(next)
+    appliedOverrides.add(id)
+    ctx.logger?.info?.(`[agent-switch] local preset ${id} overridden`)
+    return true
+  }
+
+  /** Remove a local preset from the live registry (its source bundle stays untouched). */
+  async function removePresetFromRegistry(id) {
+    const registry = ctx.get('agentPresets')
+    if (registry?.definitions === undefined) return false
+    if (!isEditableLocalPreset(id)) return false
+    if (appliedDeleted.has(id)) return true
+    const record = registry.definitions.get(id)
+    if (record === undefined) return false
+    registry.definitions.delete(id)
+    retirePresetRecord(record)
+    appliedDeleted.add(id)
+    ctx.logger?.info?.(`[agent-switch] local preset ${id} removed`)
+    return true
+  }
+
+  /** Re-apply persisted local-preset overrides/deletions after their bundles have registered. */
+  async function applyPresetOverridesOnce() {
+    for (const id of Object.keys(state.deletedPresets ?? {})) {
+      if (state.presets[id] !== undefined || OFFICIAL_PRESET_IDS.has(id)) continue
+      if (appliedDeleted.has(id)) continue
+      try { await removePresetFromRegistry(id) } catch (error) {
+        ctx.logger?.warn?.(`[agent-switch] could not remove preset ${id}: ${error?.message ?? error}`)
+      }
+    }
+    for (const [id, override] of Object.entries(state.presetOverrides ?? {})) {
+      if (state.deletedPresets?.[id] !== undefined) continue
+      if (state.presets[id] !== undefined || OFFICIAL_PRESET_IDS.has(id)) continue
+      if (appliedOverrides.has(id)) continue
+      try { await applyPresetOverride(id, override) } catch (error) {
+        ctx.logger?.warn?.(`[agent-switch] could not override preset ${id}: ${error?.message ?? error}`)
+      }
+    }
+  }
+
+  /** The registry can gain rows after this plugin starts; retry briefly. */
+  function schedulePresetOverrides() {
+    void ready.then(() => {
+      for (const delay of [0, 200, 800, 2000, 5000]) {
+        const timer = setTimeout(() => {
+          void applyPresetOverridesOnce().catch((error) => {
+            ctx.logger?.warn?.(`[agent-switch] local preset overrides failed: ${error?.message ?? error}`)
+          })
+        }, delay)
+        timer.unref?.()
+      }
+    })
+  }
+
+  /**
+   * Roster rows plus the catalogue tool keys each present preset currently
+   * carries, so the page can pre-check the editor of a local preset.
+   * @returns {Promise<Array<{ id: string, name?: string, description?: string, broken?: string, tools: string[] }>>} the roster.
+   */
   async function presetRowsOfRoster() {
     const registry = ctx.get('agentPresets')
     if (registry === undefined) return []
     try {
-      return await registry.list()
+      const rows = await registry.list()
+      const definitions = registry.definitions
+      return rows.map((row) => {
+        const plugins = definitions?.get?.(row.id)?.config?.plugins
+        return {
+          ...row,
+          tools: plugins === undefined ? [] : toolKeysOfPlugins(plugins),
+        }
+      })
     } catch (error) {
       ctx.logger?.warn?.(`[agent-switch] preset roster failed: ${error?.message ?? error}`)
       return []
@@ -1288,6 +1517,9 @@ export function apply(ctx, config = {}) {
 
   /** @returns {unknown} the payload the settings page reads. */
   async function snapshot() {
+    try { await applyPresetOverridesOnce() } catch (error) {
+      ctx.logger?.warn?.(`[agent-switch] local preset overrides failed: ${error?.message ?? error}`)
+    }
     const rows = workspaceRows()
     const seen = new Set()
     const workspaces = rows.map((workspace) => {
@@ -1654,7 +1886,26 @@ export function apply(ctx, config = {}) {
       persona.media = { ...(persona.media ?? {}), live2d: folder }
       await persist()
       const answer = await snapshot()
-      return { status: 200, payload: { ...answer, live2dFiles: written } }
+      return { status: 200, payload: { ...answer, live2dFiles: written, folder } }
+    }
+
+    if (action === 'clear-live2d') {
+      const personaId = idOf(body.id)
+      if (personaId === '' || state.personas[personaId] === undefined) {
+        return { status: 404, payload: { ok: false, error: 'unknown persona' } }
+      }
+      const persona = state.personas[personaId]
+      const folder = persona.media?.live2d
+      if (folder !== null && folder !== undefined && folder !== '') {
+        try {
+          await rm(join(mediaRoot(personaId), folder), { recursive: true, force: true })
+        } catch {
+          /* already gone */
+        }
+      }
+      persona.media = { ...(persona.media ?? {}), live2d: null }
+      await persist()
+      return { status: 200, payload: await snapshot() }
     }
 
     if (action === 'list-live2d') {
@@ -1919,18 +2170,36 @@ export function apply(ctx, config = {}) {
       const presetName = text(body.name)
       if (presetName === '') return { status: 400, payload: { ok: false, error: 'preset name required' } }
       const requested = idOf(body.id)
-      const id = requested === '' ? `wd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}` : requested
-      const tools = Array.isArray(body.tools) ? body.tools.map(text).filter((key) => TOOL_KEYS.has(key)) : []
-      if (tools.length === 0) return { status: 400, payload: { ok: false, error: 'pick at least one tool' } }
-      if (state.presets[id] === undefined && !id.startsWith('wd-')) {
-        return {
-          status: 400,
-          payload: {
-            ok: false,
-            error: `预设 "${id}" 由本机声明（不在本插件的配置里）。要改它，先在 cordis.patch.yml 里改；本插件只接管 wd- 开头的自定义预设。`,
-          },
+      const tools = Array.isArray(body.tools)
+        ? [...new Set(body.tools.map(text).filter((key) => TOOL_KEYS.has(key)))]
+        : []
+      const custom = requested === '' || requested.startsWith('wd-') || state.presets[requested] !== undefined
+      if (!custom) {
+        // A local preset (declared by a bundle's cordis.patch.yml): keep its
+        // bespoke persona/prompt rows, change only its metadata and catalogue tools.
+        const registry = ctx.get('agentPresets')
+        if (requested === '' || OFFICIAL_PRESET_IDS.has(requested) || registry?.definitions?.get?.(requested) === undefined) {
+          return {
+            status: 400,
+            payload: { ok: false, error: `预设 "${requested}" 不是可编辑的本机预设（DSH 内置或不存在）` },
+          }
         }
+        const override = { name: presetName.slice(0, 60), description: text(body.description).slice(0, 200), tools }
+        const nextOverrides = { ...state.presetOverrides, [requested]: override }
+        const nextDeleted = { ...state.deletedPresets }
+        delete nextDeleted[requested]
+        state.presetOverrides = nextOverrides
+        state.deletedPresets = nextDeleted
+        await persist()
+        try {
+          await applyPresetOverride(requested, override, true)
+        } catch (error) {
+          return { status: 500, payload: { ok: false, error: `preset saved but did not activate: ${error?.message ?? error}` } }
+        }
+        return { status: 200, payload: await snapshot() }
       }
+      const id = requested === '' ? `wd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}` : requested
+      if (tools.length === 0) return { status: 400, payload: { ok: false, error: 'pick at least one tool' } }
       const preset = { id, name: presetName.slice(0, 60), description: text(body.description).slice(0, 200), tools }
       state.presets = { ...state.presets, [id]: preset }
       await persist()
@@ -1943,25 +2212,79 @@ export function apply(ctx, config = {}) {
 
     if (action === 'delete-preset') {
       const id = idOf(body.id)
-      if (id === '' || state.presets[id] === undefined) {
+      if (id === '') {
+        return { status: 404, payload: { ok: false, error: 'preset id required' } }
+      }
+      if (state.presets[id] !== undefined) {
+        delete state.presets[id]
+        for (const [key, entry] of Object.entries(state.workspaces)) {
+          if (entry.agentPreset === id) state.workspaces[key] = { ...entry, agentPreset: null }
+        }
+        await persist()
+        const dispose = registered.get(id)
+        if (dispose !== undefined) {
+          registered.delete(id)
+          try { await dispose() } catch { /* already gone */ }
+        }
+        return { status: 200, payload: await snapshot() }
+      }
+      const registry = ctx.get('agentPresets')
+      const record = registry?.definitions?.get?.(id)
+      if (OFFICIAL_PRESET_IDS.has(id) || record === undefined) {
         return {
           status: 404,
-          payload: {
-            ok: false,
-            error: `预设 "${id}" 不是本插件建的（在 cordis.patch.yml 里声明）。本插件只能删自己建的 wd- 预设。`,
-          },
+          payload: { ok: false, error: `预设 "${id}" 不存在、是 DSH 内置预设或不可删除` },
         }
       }
-      delete state.presets[id]
+      const name = text(record.config?.name) || id
+      deletedPresetConfigs.set(id, record.config)
+      state.deletedPresets = {
+        ...state.deletedPresets,
+        [id]: { name: name.slice(0, 60), deletedAt: new Date().toISOString() },
+      }
+      if (state.presetOverrides[id] !== undefined) {
+        const nextOverrides = { ...state.presetOverrides }
+        delete nextOverrides[id]
+        state.presetOverrides = nextOverrides
+      }
       for (const [key, entry] of Object.entries(state.workspaces)) {
         if (entry.agentPreset === id) state.workspaces[key] = { ...entry, agentPreset: null }
       }
       await persist()
-      const dispose = registered.get(id)
-      if (dispose !== undefined) {
-        registered.delete(id)
-        try { await dispose() } catch { /* already gone */ }
+      try { await removePresetFromRegistry(id) } catch (error) {
+        ctx.logger?.warn?.(`[agent-switch] could not remove preset ${id}: ${error?.message ?? error}`)
       }
+      return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'restore-preset') {
+      const id = idOf(body.id)
+      if (id === '' || state.deletedPresets[id] === undefined) {
+        return { status: 404, payload: { ok: false, error: `预设 "${id}" 不在已删除列表里` } }
+      }
+      const registry = ctx.get('agentPresets')
+      const nextDeleted = { ...state.deletedPresets }
+      delete nextDeleted[id]
+      state.deletedPresets = nextDeleted
+      await persist()
+      if (registry?.definitions !== undefined && !registry.definitions.has(id)) {
+        // Same process: we still hold the captured native definition. After a
+        // restart the source bundle re-registers it; the tombstone is cleared
+        // and the next restart brings the native preset back.
+        const config = deletedPresetConfigs.get(id) ?? basePresetConfigs.get(id)
+        if (config !== undefined) {
+          try {
+            await registry.register(config)
+            deletedPresetConfigs.delete(id)
+            appliedDeleted.delete(id)
+          } catch (error) {
+            return { status: 500, payload: { ok: false, error: `restored state but did not activate: ${error?.message ?? error}` } }
+          }
+        } else {
+          return { status: 200, payload: { ...(await snapshot()), warning: '已取消删除；重启 DSH 后由源 bundle 重新注册' } }
+        }
+      }
+      appliedDeleted.delete(id)
       return { status: 200, payload: await snapshot() }
     }
 
@@ -2333,6 +2656,7 @@ function autoBindRules() {
     void registerAll().catch((error) => {
       ctx.logger?.warn?.(`[agent-switch] preset registration failed: ${error?.message ?? error}`)
     })
+    schedulePresetOverrides()
   })
 
   // ── Keep a session's model switch out of the deployment default ───────────

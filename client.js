@@ -19,13 +19,17 @@ window.__ModuleLoader__.load({
     /** Set in apply(); the page reads the Host model catalog through it. */
     let clientCtx = null
 
-    // Names and one-liners of the four shipped presets live in the preset
+    // Names and one-liners of the five shipped presets live in the preset
     // package's client locale rather than in the roster, so they are mirrored
     // here; every other preset publishes its own.
     const BUILTIN = {
       standard: {
         name: '标准模式',
         description: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
+      },
+      chat: {
+        name: '聊天模式',
+        description: '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
       },
       ptc: {
         name: 'PTC 模式',
@@ -109,6 +113,7 @@ window.__ModuleLoader__.load({
       live2dFiles: '文件数',
       live2dNoEntry: '文件夹里没找到 .model3.json 入口',
       live2dUploaded: '模型已上传',
+      live2dCleared: '模型已清除',
       live2dSaveFirst: '先保存卡片再传模型',
       mediaFiles: '个文件',
       mediaUpload: '换一张',
@@ -179,7 +184,7 @@ window.__ModuleLoader__.load({
       official: 'DSH 内置预设',
       officialHint: '随 DSH 提供，不可修改或删除。',
       others: '本机其它预设',
-      othersHint: '本机 cordis.patch.yml 里声明的预设。本插件只读它：能选来用，不能改也不能删。',
+      othersHint: '本机声明的预设。编辑可改名称、说明与工具包，原有专属人设和配置保留；删除只从运行中的列表移除，源文件不动。',
       othersEmpty: '没有其它预设。',
       othersWhere: '在 cordis.patch.yml 里声明',
       mineEmpty: '暂无自定义预设。',
@@ -197,6 +202,7 @@ window.__ModuleLoader__.load({
       newTitle: '新建预设',
       editTitle: '编辑预设',
       formHint: '人设、工作区指令与时间上下文由系统固定提供。',
+      formHintLocal: '这里只调整名称、说明与工具包；该预设原有的自定义人设/提示与未列出的专属插件保留，源文件不动。',
       name: '名称',
       namePlaceholder: '例如：轻量编码',
       description: '说明',
@@ -280,6 +286,7 @@ window.__ModuleLoader__.load({
       live2dFiles: 'Files',
       live2dNoEntry: 'No .model3.json entry in the folder',
       live2dUploaded: 'Model uploaded',
+      live2dCleared: 'Model cleared',
       live2dSaveFirst: 'Save the card first, then upload the model',
       mediaFiles: 'files',
       mediaUpload: 'Replace',
@@ -350,7 +357,7 @@ window.__ModuleLoader__.load({
       official: 'DSH built-in presets',
       officialHint: 'Provided by DSH; read-only.',
       others: 'Other presets on this machine',
-      othersHint: 'Declared in this machine cordis.patch.yml. Read here: pickable, not editable, not deletable.',
+      othersHint: 'Local presets. Editing changes the name, description and tool packs while keeping bespoke persona/settings; deleting only removes it from the live roster — source bundles stay.',
       othersEmpty: 'No other presets.',
       othersWhere: 'declared in cordis.patch.yml',
       mineEmpty: 'No custom preset yet.',
@@ -366,6 +373,7 @@ window.__ModuleLoader__.load({
       newTitle: 'New preset',
       editTitle: 'Edit preset',
       formHint: 'Persona, workspace instructions and time context are always included.',
+      formHintLocal: 'Only the name, description and tool packs change; bespoke persona/prompt rows and unlisted plugins stay as declared. Source files are not modified.',
       name: 'Name',
       namePlaceholder: 'e.g. Light coding',
       description: 'Description',
@@ -734,7 +742,11 @@ window.__ModuleLoader__.load({
             .then((payload) => {
               setUploading(false)
               if (payload.ok === true) {
-                onUploaded(payload.live2dFiles ? folderOf(payload) : null)
+                // The host returns the new folder name plus the fresh snapshot:
+                // use both, not the stale listing this fold-out loaded before
+                // the upload (it had no folder yet, so the draft stayed null
+                // and the stage saw no card until a full reload).
+                onUploaded(payload.folder ?? null, payload)
                 setNote(t('live2dUploaded'))
                 void load()
               } else setNote(payload.error ?? t('mediaFailed'))
@@ -754,7 +766,26 @@ window.__ModuleLoader__.load({
           reader.readAsDataURL(file)
         }
       }
-      const folderOf = (payload) => (listing !== null && listing.folder !== undefined ? listing.folder : null)
+      const clearModel = async () => {
+        setUploading(true)
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'clear-live2d', id: personaId }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (payload.ok === true) {
+            onUploaded(null, payload)
+            setNote(t('live2dCleared'))
+            void load()
+          } else setNote(payload.error ?? t('mediaFailed'))
+        } catch {
+          setNote(t('mediaFailed'))
+        } finally {
+          setUploading(false)
+        }
+      }
       return h('div', { className: 'wd-media-slot' },
         h('button', {
           type: 'button',
@@ -792,8 +823,8 @@ window.__ModuleLoader__.load({
                 folder === null ? null : h('button', {
                   type: 'button',
                   className: 'wd-btn sm',
-                  disabled: busy,
-                  onClick: () => onUploaded(null),
+                  disabled: busy || uploading,
+                  onClick: () => void clearModel(),
                 }, t('mediaClear')),
               ),
               folder === null
@@ -929,6 +960,12 @@ window.__ModuleLoader__.load({
         if (marketList === null) void loadMarket()
       }, [marketList, loadMarket])
 
+      // Opening the stage refreshes the card list so a model just uploaded in
+      // the editor (or another tab) is visible without reloading the browser.
+      useEffect(() => {
+        if (tab === 'stage') void load()
+      }, [tab, load])
+
       /** Parse one external source through the host and keep the draft. */
       const parseExternal = useCallback(async (kind, payload) => {
         setExternalError('')
@@ -963,9 +1000,14 @@ window.__ModuleLoader__.load({
         [data],
       )
 
-      // Default the stage to the first card that carries a model.
+      // Default the stage to the first card that carries a model, and drop a
+      // pick whose card no longer carries one.
       useEffect(() => {
-        if (stagePicked === '' && stageCards.length > 0) setStagePicked(stageCards[0].id)
+        if (stageCards.length === 0) {
+          if (stagePicked !== '') setStagePicked('')
+          return
+        }
+        if (!stageCards.some((card) => card.id === stagePicked)) setStagePicked(stageCards[0].id)
       }, [stageCards, stagePicked])
 
       useEffect(() => {
@@ -1192,8 +1234,8 @@ window.__ModuleLoader__.load({
       const mine = Array.isArray(data?.myPresets) ? data.myPresets : []
       const roster = Array.isArray(data?.agentPresets) ? data.agentPresets : []
       const myIds = new Set(mine.map((preset) => preset.id))
-      /** The four presets the product ships; their display copy comes from the app. */
-      const productIds = new Set(['standard', 'ptc', 'minimal', 'cordis'])
+      /** The presets the product ships; their display copy comes from the app. */
+      const productIds = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
       const official = roster.filter((preset) => !myIds.has(preset.id) && productIds.has(preset.id))
       /** Everything else the deployment declared: read-only for us, but the owner may
        *  edit or remove it — it is not the product's. */
@@ -1429,13 +1471,20 @@ window.__ModuleLoader__.load({
             // DSH's own four are read-only. A machine-declared preset is not ours
             // to rewrite: it lives in cordis.patch.yml, so this row shows where it
             // comes from and lets the owner pick it for a workspace, not edit it.
-            source === 'mine'
+            source === 'mine' || source === 'others'
               ? h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px' } },
                   h('button', {
                     type: 'button',
                     className: 'wd-btn sm',
                     disabled: busy,
-                    onClick: () => setDraft({ id: preset.id, name: preset.name, description: preset.description ?? '', tools: [...(preset.tools ?? [])], editing: true }),
+                    onClick: () => setDraft({
+                      id: preset.id,
+                      name: preset.name ?? BUILTIN[preset.id]?.name ?? preset.id,
+                      description: preset.description ?? '',
+                      tools: [...(preset.tools ?? [])],
+                      editing: true,
+                      local: source === 'others',
+                    }),
                   }, t('edit')),
                   h('button', {
                     type: 'button',
@@ -1444,9 +1493,7 @@ window.__ModuleLoader__.load({
                     onClick: () => void post({ action: 'delete-preset', id: preset.id }).then((ok) => { if (ok) setNote(t('deleted')) }),
                   }, t('remove')),
                 )
-              : source === 'others'
-                ? h('span', { className: 'wd-meter', style: { marginLeft: 'auto' }, title: t('othersWhere') }, t('othersWhere'))
-                : null,
+              : null,
           ),
         )
       }
@@ -2290,7 +2337,11 @@ window.__ModuleLoader__.load({
             t,
             busy,
             setNote,
-            onUploaded: (folder) => {
+            onUploaded: (folder, snapshot) => {
+              // Upload/clear returns the host's fresh snapshot; keeping the page
+              // data in step is what lets the stage tab see the new model
+              // without a full browser reload.
+              if (snapshot !== undefined && snapshot !== null && snapshot.ok === true) setData(snapshot)
               const draft = personaDraftRef.current ?? personaDraft
               const next = { ...draft, media: { ...(draft.media ?? {}), live2d: folder } }
               personaDraftRef.current = next
@@ -2395,7 +2446,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'wd-card-head' },
           h('div', null,
             h('div', { className: 'wd-card-title' }, draft.editing ? t('editTitle') : t('newTitle')),
-            h('div', { className: 'wd-card-hint' }, t('formHint')),
+            h('div', { className: 'wd-card-hint' }, draft.local === true ? t('formHintLocal') : t('formHint')),
           ),
         ),
         h('div', { className: 'wd-form' },
@@ -2481,7 +2532,7 @@ window.__ModuleLoader__.load({
                   setNote(t('needName'))
                   return
                 }
-                if (draft.tools.length === 0) {
+                if (draft.tools.length === 0 && draft.local !== true) {
                   setNote(t('needTool'))
                   return
                 }
