@@ -57,25 +57,28 @@ window.__ModuleLoader__.load({
       tabPresets: '预设管理',
       tabPersona: '人设卡',
       tabMarket: '模板市场',
-      marketHint: '随插件发布的只读模板：看全文 → 导入成人设卡。改内容就升版本，旧版本留在 git 里。',
-      marketImport: '导入',
-      marketPreview: '预览',
-      marketBack: '返回列表',
-      marketEmpty: '市场目录是空的。',
+      marketHint: '在线卡库：浏览 → 导入成人设卡；第三方源在「维护源」里手动增删改。',
       marketAuthor: '作者',
-      marketVersion: '版本',
-      marketLicense: '许可',
-      marketImported: '已导入',
-      marketOverwrite: '已覆盖同名卡',
-      marketNote: '导入后是一张普通卡，随便改；来源会记在卡上。',
-      marketSections: '段',
-      marketScripts: '附带脚本',
       srcOnlineTitle: '在线源',
-      srcOnlineHint: '从默认在线卡库直接找到喜欢的 Agent：浏览 → 导入。源由他人维护，本插件只读不托管。',
+      srcOnlineHint: '从在线卡库浏览并导入：选一个源 → 搜索 → 导入。源由他人维护，本插件只读不托管。',
       srcSearch: '搜索名字 / 标签 / 简介…',
       srcEmpty: '没有匹配的卡。',
       srcImport: '导入',
-      extTitle: '外部源导入',
+      srcPick: '选择源',
+      srcManage: '维护源',
+      srcManageTitle: '第三方源',
+      srcName: '名称（可选）',
+      srcUrlPlaceholder: 'index.json 的完整 URL，或以 / 结尾的目录地址',
+      srcEnabled: '启用',
+      srcAdd: '添加源',
+      srcEdit: '编辑',
+      srcDelete: '删除',
+      srcSave: '保存',
+      srcBuiltin: '内置',
+      srcDisabled: '已停用',
+      srcInvalid: 'URL 必须是 http(s) 地址',
+      srcDeleteConfirm: '删掉这个源？',
+      extTitle: '外部角色卡',
       extHint: '粘贴角色卡 JSON（SillyTavern V2/V3）、SKILL.md，或选一张嵌了角色卡的 PNG。解析 → 预览 → 确认导入。',
       extPastePlaceholder: '粘贴角色卡 JSON 或 SKILL.md 正文…',
       extParse: '解析',
@@ -139,8 +142,9 @@ window.__ModuleLoader__.load({
       layerHintL3: '知道什么、怎么推理、何时说不确定——让他能干活。',
       layerMixed: '混着来：一层 + 二层 + 三层',
       personaNote: '边界、安全与下载规矩以 ROLE.md 为准，人设卡只负责风格。',
-      importRole: '从角色库导入',
-      importRoleHint: '只读 ROLE.md 的 id、名字和一句话介绍，正文不会整段搬进卡片。',
+      importTitle: '导入',
+      importHint: '角色库（ROLE.md）、AGENTS.md、外部角色卡（粘贴 JSON / SKILL.md，或选 PNG 文件）。',
+      importLib: '角色库（ROLE.md）',
       importPick: '选一个角色',
       doImport: '导入',
       importAgents: '从 AGENTS.md 导入',
@@ -213,25 +217,28 @@ window.__ModuleLoader__.load({
       tabPresets: 'Presets',
       tabPersona: 'Persona',
       tabMarket: 'Market',
-      marketHint: 'Read-only templates shipped with the plugin: preview the full text, then import it as a persona card.',
-      marketImport: 'Import',
-      marketPreview: 'Preview',
-      marketBack: 'Back to the list',
-      marketEmpty: 'The market directory is empty.',
+      marketHint: 'Online card libraries: browse and import as persona cards; manage third-party sources under 「维护源」.',
       marketAuthor: 'Author',
-      marketVersion: 'Version',
-      marketLicense: 'License',
-      marketImported: 'Imported',
-      marketOverwrite: 'Replaced the card of the same name',
-      marketNote: 'An imported card is an ordinary card — edit it freely; its source is recorded on the card.',
-      marketSections: 'sections',
-      marketScripts: 'ships scripts',
       srcOnlineTitle: 'Online source',
-      srcOnlineHint: 'Browse a default online card library and import an Agent you like. The source is maintained by others; this plugin only reads it.',
+      srcOnlineHint: 'Browse an online card library and import: pick a source → search → import. Sources are maintained by others; this plugin only reads them.',
       srcSearch: 'Search name / tags / description…',
       srcEmpty: 'No matching card.',
       srcImport: 'Import',
-      extTitle: 'External sources',
+      srcPick: 'Pick a source',
+      srcManage: 'Manage sources',
+      srcManageTitle: 'Third-party sources',
+      srcName: 'Name (optional)',
+      srcUrlPlaceholder: 'full URL of index.json, or a directory URL ending in /',
+      srcEnabled: 'Enabled',
+      srcAdd: 'Add source',
+      srcEdit: 'Edit',
+      srcDelete: 'Delete',
+      srcSave: 'Save',
+      srcBuiltin: 'built-in',
+      srcDisabled: 'disabled',
+      srcInvalid: 'The URL must be an http(s) address',
+      srcDeleteConfirm: 'Delete this source?',
+      extTitle: 'External character card',
       extHint: 'Paste a character card JSON (SillyTavern V2/V3) or a SKILL.md, or pick a PNG with an embedded card. Parse → preview → confirm.',
       extPastePlaceholder: 'Paste a character card JSON or a SKILL.md…',
       extParse: 'Parse',
@@ -295,8 +302,9 @@ window.__ModuleLoader__.load({
       layerHintL3: 'What it knows, how it reasons, when it hedges.',
       layerMixed: 'Mixed: identity + depth + expertise',
       personaNote: 'Boundaries and safety stay in ROLE.md; a persona only shapes style.',
-      importRole: 'Import from the role library',
-      importRoleHint: 'Reads id, name and one-liner from ROLE.md; the body is not copied.',
+      importTitle: 'Import',
+      importHint: 'Role library (ROLE.md), AGENTS.md, or an external character card (paste JSON / SKILL.md, or pick a PNG).',
+      importLib: 'Role library (ROLE.md)',
       importPick: 'Pick a role',
       doImport: 'Import',
       importAgents: 'Import from AGENTS.md',
@@ -504,16 +512,6 @@ window.__ModuleLoader__.load({
 .wd-banner-desc{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));
   display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:38px}
 .wd-banner-foot{display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap}
-.wd-market-card{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:12px;
-  border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.16));background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.05))}
-.wd-market-head{display:flex;align-items:flex-start;gap:12px}
-.wd-market-avatar{width:56px;height:56px;border-radius:12px;object-fit:cover;flex:0 0 auto}
-.wd-market-avatar-empty{display:flex;align-items:center;justify-content:center;
-  background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,rgba(128,128,128,.9))}
-.wd-market-name{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wd-market-desc{font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.wd-market-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .wd-tag{font-size:10.5px;line-height:1;padding:3px 6px;border-radius:6px;
   background:rgba(128,128,128,.13);color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
 .wd-tag.on{background:var(--dsw-alias-brand-primary,#3b82f6);color:#fff}
@@ -705,15 +703,19 @@ window.__ModuleLoader__.load({
       const [personaOpen, setPersonaOpen] = useState({})
       /** The draft the layer buttons read: one object every handler sees current. */
       const personaDraftRef = useRef(null)
-      /** Market tab state: the entry being previewed, and the list snapshot. */
-      const [marketPreview, setMarketPreview] = useState(null)
-      const [marketList, setMarketList] = useState(null)
       /** Online-source state: the card list, its metadata, the search query, and errors. */
       const [sourceList, setSourceList] = useState(null)
       const [sourceMeta, setSourceMeta] = useState(null)
       const [sourceQuery, setSourceQuery] = useState('')
       const [sourceError, setSourceError] = useState('')
       const [sourceLoading, setSourceLoading] = useState(false)
+      /** The source being browsed ('default' = built-in) and the configured rows. */
+      const [sourceId, setSourceId] = useState('default')
+      const [sources, setSources] = useState(null)
+      /** Source maintenance: panel open, the add/edit form, and its error. */
+      const [srcManaging, setSrcManaging] = useState(false)
+      const [srcForm, setSrcForm] = useState(null)
+      const [srcError, setSrcError] = useState('')
       /** Stable source-card id carried from `importSourceCard` so re-importing
        *  the same card overwrites instead of creating a duplicate. */
       const [externalImportId, setExternalImportId] = useState('')
@@ -745,33 +747,34 @@ window.__ModuleLoader__.load({
         void load()
       }, [load])
 
-      // ── template market hooks ─────────────────────────────────────────────
+      // ── online source hooks ───────────────────────────────────────────────
       // Both hooks must live above the `loading`/`failed` early returns further
       // down: a hook that appears after them changes the hook count between
       // renders, which React rejects (error #310).
-      const loadMarket = useCallback(async () => {
+
+      /** The configured source rows (built-in first), for the picker and editor. */
+      const loadSources = useCallback(async () => {
         try {
           const response = await fetch(API, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'list-market' }),
+            body: JSON.stringify({ action: 'list-sources' }),
           })
           const payload = await response.json().catch(() => ({}))
           if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
-          setMarketList(Array.isArray(payload.market) ? payload.market : [])
+          setSources(Array.isArray(payload.sources) ? payload.sources : [])
+          setSrcError('')
         } catch (failure) {
-          setNote(String(failure?.message ?? failure))
-          setMarketList([])
+          setSources([])
+          setSrcError(String(failure?.message ?? failure))
         }
       }, [])
 
-      // The market lives inside the persona tab now, so it is preloaded once
-      // the page opens; the group's count is otherwise unknown until expanded.
       useEffect(() => {
-        if (marketList === null) void loadMarket()
-      }, [marketList, loadMarket])
+        void loadSources()
+      }, [loadSources])
 
-      /** Fetch the online source's index and show it as a browsable list. */
+      /** Fetch the picked source's index and show it as a browsable list. */
       const loadSource = useCallback(async () => {
         setSourceLoading(true)
         setSourceError('')
@@ -779,7 +782,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(API, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'list-source' }),
+            body: JSON.stringify({ action: 'list-source', sourceId }),
           })
           const payload = await response.json().catch(() => ({}))
           if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
@@ -791,22 +794,22 @@ window.__ModuleLoader__.load({
         } finally {
           setSourceLoading(false)
         }
-      }, [])
+      }, [sourceId])
 
       // The online source lives inside the persona tab's market group, so it
-      // is preloaded once the page opens, like the bundled market list.
+      // is preloaded once the page opens.
       useEffect(() => {
         if (sourceList === null) void loadSource()
       }, [sourceList, loadSource])
 
-      /** Fetch one card from the online source and show it in the preview. */
+      /** Fetch one card from the picked source and show it in the preview. */
       const importSourceCard = useCallback(async (card) => {
         setNote('')
         try {
           const response = await fetch(API, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'fetch-source-card', file: card.file }),
+            body: JSON.stringify({ action: 'fetch-source-card', sourceId, file: card.file }),
           })
           const payload = await response.json().catch(() => null)
           // Same guard as parseExternal: a 200 non-JSON body (gateway auth page)
@@ -823,7 +826,7 @@ window.__ModuleLoader__.load({
         } catch (failure) {
           setNote(String(failure?.message ?? failure))
         }
-      }, [])
+      }, [sourceId])
 
       /** Parse one external source through the host and keep the draft. */
       const parseExternal = useCallback(async (kind, payload) => {
@@ -849,12 +852,18 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      // After a source card is fetched, scroll the external preview pane into
-      // view so the 「导入成人设卡」 button isn't hidden below the fold.
+      // After a source card is fetched (or a paste parsed), open the merged
+      // import group and scroll the external preview into view so the
+      // 「导入成人设卡」 button isn't hidden below the fold. The scroll waits
+      // one frame so the collapsed body exists before it is measured.
       useEffect(() => {
         if (externalDraft === null) return
-        const pane = document.getElementById('market-external-import')
-        if (pane) pane.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        setPersonaOpen((open) => (open.import === true ? open : { ...open, import: true }))
+        const timer = window.setTimeout(() => {
+          const pane = document.getElementById('persona-external-import')
+          if (pane) pane.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        }, 80)
+        return () => window.clearTimeout(timer)
       }, [externalDraft])
 
       useEffect(() => {
@@ -1472,236 +1481,13 @@ window.__ModuleLoader__.load({
         )
       })()
 
-      const personaTab = [
-        h('section', { key: 'persona-list', className: 'wd-card' },
-          h('div', { className: 'wd-card-head' },
-            h('div', null,
-              h('div', { className: 'wd-card-title' }, t('tabPersona')),
-              h('div', { className: 'wd-card-hint' }, t('personaHint')),
-            ),
-            h('button', {
-              type: 'button',
-              className: 'wd-btn primary',
-              disabled: busy,
-              onClick: () => setPersonaDraft({ id: '', name: '', template: 'minimal', sections: {} }),
-            }, t('personaNew')),
-          ),
-          personas.length === 0
-            ? h('div', { className: 'wd-empty' }, t('personaEmpty'))
-            : h('div', null,
-                h('div', { className: 'wd-foot' }, t('personaNote')),
-                h('div', { className: 'wd-grid' }, personas.map((persona, index) => personaBanner(persona, index))),
-              ),
-        ),
-
-        h('section', { key: 'persona-import', className: 'wd-card' },
-          h('button', {
-            type: 'button',
-            className: 'wd-collapse-head',
-            'aria-expanded': personaOpen.import === true ? 'true' : 'false',
-            onClick: () => setPersonaOpen({ ...personaOpen, import: personaOpen.import !== true }),
-          },
-          h('span', { className: 'wd-tree-caret', style: { transform: personaOpen.import === true ? 'rotate(90deg)' : 'none' } },
-            h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
-              h('path', { d: 'M6 3.5 10.5 8 6 12.5' }))),
-          h('span', { className: 'wd-tree-name' }, t('importRole')),
-          h('span', { className: 'wd-tree-hint' }, t('importRoleHint')),
-          ),
-          personaOpen.import === true
-            ? h('div', { className: 'wd-collapse-body' },
-                roleCandidates.length === 0
-                  ? h('div', { className: 'wd-empty' }, '—')
-                  : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px' } },
-                      h('select', {
-                        className: 'wd-select',
-                        id: 'wd-role-pick',
-                        defaultValue: '',
-                      },
-                      h('option', { value: '' }, t('importPick')),
-                      roleCandidates.map((role) => h('option', { key: role.id, value: role.id }, `${role.name || role.id}（${role.id}）`)),
-                      ),
-                      h('button', {
-                        type: 'button',
-                        className: 'wd-btn',
-                        disabled: busy,
-                        onClick: () => {
-                          const pick = document.getElementById('wd-role-pick')
-                          const roleId = pick === null ? '' : pick.value
-                          if (roleId === '') {
-                            setNote(t('importPick'))
-                            return
-                          }
-                          void post({ action: 'import-role', roleId }).then((ok) => { if (ok) setNote(t('presetSaved')) })
-                        },
-                      }, t('doImport')),
-                    ),
-                h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px', marginTop: '8px' } },
-                  h('input', {
-                    className: 'wd-input',
-                    id: 'wd-agents-path',
-                    placeholder: t('importAgentsPlaceholder'),
-                    style: { flex: '1 1 auto' },
-                  }),
-                  h('button', {
-                    type: 'button',
-                    className: 'wd-btn',
-                    disabled: busy,
-                    onClick: () => {
-                      const input = document.getElementById('wd-agents-path')
-                      const path = input === null ? '' : input.value.trim()
-                      if (path === '') {
-                        setNote(t('importAgentsPlaceholder'))
-                        return
-                      }
-                      void post({ action: 'import-agents-md', path }).then((ok) => { if (ok) setNote(t('presetSaved')) })
-                    },
-                  }, t('importAgents')),
-                ),
-              )
-            : null,
-        ),
-
-        lorePane,
-      ]
-
-      // ── tab: template market ──────────────────────────────────────────────
-      // A read-only view of the bundled market: list → full-text preview →
-      // import. The list is fetched once per visit; the preview is client-side.
-      // (loadMarket and its effect live near the top of the component, above
-      // the early returns — see the "template market hooks" block there.)
-      const marketEntries = marketList === null ? [] : marketList
-      const importedIds = new Set(
-        personas.filter((persona) => persona.market !== null && persona.market !== undefined)
-          .map((persona) => persona.market.marketId),
-      )
-
-      const marketBanner = (item) => {
-        const entry = item.entry
-        const imported = importedIds.has(entry.marketId)
-        const sectionCount = Object.keys(entry.sections ?? {}).length
-        const alwaysChars = Object.values(entry.sections ?? {})
-          .filter((section) => section.on === true)
-          .reduce((sum, section) => sum + (section.text?.length ?? 0), 0)
-        const avatarSrc = entry.avatar === '' || entry.avatar === undefined ? null
-          : entry.avatar.startsWith('data:') ? entry.avatar
-          : `${MEDIA_BASE}/${entry.marketId}/avatar/${entry.avatar}`
-        return h('article', { key: item.file, className: 'wd-market-card' },
-          h('div', { className: 'wd-market-head' },
-            avatarSrc === null
-              ? h('div', { className: 'wd-market-avatar wd-market-avatar-empty' }, h(Icon, { name: 'persona', size: 22 }))
-              : h('img', { className: 'wd-market-avatar', src: avatarSrc, alt: '', loading: 'lazy',
-                  onError: (event) => { event.currentTarget.style.display = 'none' } }),
-            h('div', { style: { minWidth: 0, flex: '1 1 auto' } },
-              h('div', { className: 'wd-market-name', title: entry.name }, entry.name || entry.marketId),
-              h('div', { className: 'wd-market-desc' }, entry.hint || entry.description || '—'),
-            ),
-            h('div', { style: { display: 'inline-flex', gap: '6px', flex: '0 0 auto' } },
-              h('button', {
-                type: 'button',
-                className: 'wd-btn sm',
-                disabled: busy,
-                onClick: () => setMarketPreview(item),
-              }, t('marketPreview')),
-              h('button', {
-                type: 'button',
-                className: 'wd-btn sm',
-                disabled: busy || imported,
-                title: imported ? t('marketImported') : t('marketNote'),
-                onClick: () => {
-                  void post({ action: 'import-market', marketId: entry.marketId }).then((ok) => {
-                    if (ok) setNote(t('marketImported'))
-                  })
-                },
-              }, t('marketImport')),
-            ),
-          ),
-          h('div', { className: 'wd-market-foot' },
-            h('span', { className: 'wd-tag' }, `v${entry.version}`),
-            h('span', { className: 'wd-tag' }, `${sectionCount} ${t('marketSections')}`),
-            alwaysChars > 0 ? h('span', { className: 'wd-tag' }, `≈${tokensOf(Object.values(entry.sections ?? {}).filter((s) => s.on === true).map((s) => s.text ?? '').join(''))} token/轮`) : null,
-            entry.scripts !== null && entry.scripts !== undefined
-              ? h('span', { className: 'wd-tag warn' }, t('marketScripts'))
-              : null,
-            entry.author === '' ? null : h('span', { className: 'wd-tag' }, `${t('marketAuthor')}：${entry.author}`),
-            h('span', { className: 'wd-tag' }, entry.license),
-            imported ? h('span', { className: 'wd-tag' }, t('marketImported')) : null,
-          ),
-        )
-      }
-
-      const marketPreviewPane = marketPreview === null ? null : (() => {
-        const entry = marketPreview.entry
-        const specs = sectionSpecs.filter((spec) => entry.sections?.[spec.key] !== undefined)
-        const used = specs.reduce((sum, spec) => sum + (entry.sections?.[spec.key]?.text?.length ?? 0), 0)
-        const always = specs
-          .filter((spec) => entry.sections?.[spec.key]?.on === true)
-          .map((spec) => entry.sections?.[spec.key]?.text ?? '')
-          .join('')
-        return h('section', { className: 'wd-card' },
-          h('div', { className: 'wd-card-head' },
-            h('div', null,
-              h('div', { className: 'wd-card-title' }, `${entry.name}（v${entry.version}）`),
-              h('div', { className: 'wd-card-hint' }, entry.hint || entry.description || ''),
-            ),
-            h('div', { className: 'wd-meter' }, `${used} 字 · 常驻 ${always.length} 字 · ≈${tokensOf(always)} token/轮`),
-          ),
-          h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' } },
-            h('span', { className: 'wd-tag' }, `v${entry.version}`),
-            entry.author === '' ? null : h('span', { className: 'wd-tag' }, `${t('marketAuthor')}：${entry.author}`),
-            h('span', { className: 'wd-tag' }, entry.license),
-            h('span', { className: 'wd-tag' }, entry.file),
-          ),
-          h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
-            specs.map((spec) => {
-              const section = entry.sections[spec.key]
-              return h('div', { key: spec.key },
-                h('div', { className: 'wd-field-label' },
-                  `${spec.label}${section.on === true ? '' : '（默认关）'}`),
-                h('div', {
-                  style: {
-                    whiteSpace: 'pre-wrap',
-                    fontSize: '12.5px',
-                    lineHeight: 1.7,
-                    padding: '8px 10px',
-                    borderRadius: '8px',
-                    background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.08))',
-                    wordBreak: 'break-word',
-                  },
-                }, section.text),
-              )
-            }),
-          ),
-          h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px' } },
-            h('button', {
-              type: 'button',
-              className: 'wd-btn',
-              disabled: busy,
-              onClick: () => setMarketPreview(null),
-            }, t('marketBack')),
-            h('button', {
-              type: 'button',
-              className: 'wd-btn primary',
-              disabled: busy || importedIds.has(entry.marketId),
-              title: importedIds.has(entry.marketId) ? t('marketImported') : t('marketNote'),
-              onClick: () => {
-                void post({ action: 'import-market', marketId: entry.marketId }).then((ok) => {
-                  if (ok) {
-                    setNote(t('marketImported'))
-                    setMarketPreview(null)
-                  }
-                })
-              },
-            }, t('marketImport')),
-          ),
-        )
-      })()
-
-      // ── tab: template market — external source import ───────────────────
+      // ── import: external character card ──────────────────────────────────
       // Paste a character card JSON / SKILL.md, or pick a PNG with an embedded
       // card; the host parses and maps it, the preview shows the draft card,
       // and confirming saves it. Hooks live at the top of the component; this
-      // block only reads them.
-      const externalImportPane = (() => {
+      // block only reads them. It renders inside the merged import card, after
+      // the role library and AGENTS.md rows.
+      const externalImportBody = (() => {
         const draft = externalDraft
         const filePick = (event) => {
           const file = event.currentTarget.files?.[0]
@@ -1721,13 +1507,9 @@ window.__ModuleLoader__.load({
           }
           reader.readAsDataURL(file)
         }
-        return h('section', { id: 'market-external-import', key: 'market-external', className: 'wd-card' },
-          h('div', { className: 'wd-card-head' },
-            h('div', null,
-              h('div', { className: 'wd-card-title' }, t('extTitle')),
-              h('div', { className: 'wd-card-hint' }, t('extHint')),
-            ),
-          ),
+        return h('div', { id: 'persona-external-import', key: 'persona-external', style: { marginTop: '14px' } },
+          h('div', { className: 'wd-field-label' }, t('extTitle')),
+          h('div', { className: 'wd-card-hint', style: { marginBottom: '8px' } }, t('extHint')),
           h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
             h('textarea', {
               className: 'wd-input',
@@ -1817,6 +1599,101 @@ window.__ModuleLoader__.load({
         )
       })()
 
+      const personaTab = [
+        h('section', { key: 'persona-list', className: 'wd-card' },
+          h('div', { className: 'wd-card-head' },
+            h('div', null,
+              h('div', { className: 'wd-card-title' }, t('tabPersona')),
+              h('div', { className: 'wd-card-hint' }, t('personaHint')),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'wd-btn primary',
+              disabled: busy,
+              onClick: () => setPersonaDraft({ id: '', name: '', template: 'minimal', sections: {} }),
+            }, t('personaNew')),
+          ),
+          personas.length === 0
+            ? h('div', { className: 'wd-empty' }, t('personaEmpty'))
+            : h('div', null,
+                h('div', { className: 'wd-foot' }, t('personaNote')),
+                h('div', { className: 'wd-grid' }, personas.map((persona, index) => personaBanner(persona, index))),
+              ),
+        ),
+
+        h('section', { key: 'persona-import', id: 'persona-import', className: 'wd-card' },
+          h('button', {
+            type: 'button',
+            className: 'wd-collapse-head',
+            'aria-expanded': personaOpen.import === true ? 'true' : 'false',
+            onClick: () => setPersonaOpen({ ...personaOpen, import: personaOpen.import !== true }),
+          },
+          h('span', { className: 'wd-tree-caret', style: { transform: personaOpen.import === true ? 'rotate(90deg)' : 'none' } },
+            h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+              h('path', { d: 'M6 3.5 10.5 8 6 12.5' }))),
+          h('span', { className: 'wd-tree-name' }, t('importTitle')),
+          h('span', { className: 'wd-tree-hint' }, t('importHint')),
+          ),
+          personaOpen.import === true
+            ? h('div', { className: 'wd-collapse-body' },
+                h('div', { className: 'wd-field-label' }, t('importLib')),
+                roleCandidates.length === 0
+                  ? h('div', { className: 'wd-empty' }, '—')
+                  : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px' } },
+                      h('select', {
+                        className: 'wd-select',
+                        id: 'wd-role-pick',
+                        defaultValue: '',
+                      },
+                      h('option', { value: '' }, t('importPick')),
+                      roleCandidates.map((role) => h('option', { key: role.id, value: role.id }, `${role.name || role.id}（${role.id}）`)),
+                      ),
+                      h('button', {
+                        type: 'button',
+                        className: 'wd-btn',
+                        disabled: busy,
+                        onClick: () => {
+                          const pick = document.getElementById('wd-role-pick')
+                          const roleId = pick === null ? '' : pick.value
+                          if (roleId === '') {
+                            setNote(t('importPick'))
+                            return
+                          }
+                          void post({ action: 'import-role', roleId }).then((ok) => { if (ok) setNote(t('presetSaved')) })
+                        },
+                      }, t('doImport')),
+                    ),
+                h('div', { className: 'wd-field-label', style: { marginTop: '12px' } }, t('importAgents')),
+                h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '520px' } },
+                  h('input', {
+                    className: 'wd-input',
+                    id: 'wd-agents-path',
+                    placeholder: t('importAgentsPlaceholder'),
+                    style: { flex: '1 1 auto' },
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'wd-btn',
+                    disabled: busy,
+                    onClick: () => {
+                      const input = document.getElementById('wd-agents-path')
+                      const path = input === null ? '' : input.value.trim()
+                      if (path === '') {
+                        setNote(t('importAgentsPlaceholder'))
+                        return
+                      }
+                      void post({ action: 'import-agents-md', path }).then((ok) => { if (ok) setNote(t('presetSaved')) })
+                    },
+                  }, t('importAgents')),
+                ),
+                externalImportBody,
+              )
+            : null,
+        ),
+
+        lorePane,
+      ]
+
       // The online source is a browsable list: filter by name / id / tags /
       // description, then each card's 「导入」 goes through the same parse →
       // preview → confirm flow as a pasted card.
@@ -1827,6 +1704,125 @@ window.__ModuleLoader__.load({
           || (card.tags ?? []).some((tag) => tag.toLowerCase().includes(query))
           || card.description.toLowerCase().includes(query)
       })
+
+      /** Add or update the source in the form; refreshes the row list. */
+      const saveSource = async () => {
+        if (srcForm === null) return
+        const url = srcForm.url.trim()
+        if (!/^https?:\/\//i.test(url)) {
+          setSrcError(t('srcInvalid'))
+          return
+        }
+        setBusy(true)
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'save-source', id: srcForm.id, name: srcForm.name.trim(), url, enabled: srcForm.enabled }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
+          setSources(Array.isArray(payload.sources) ? payload.sources : [])
+          setSrcForm(null)
+          setSrcError('')
+          // An edited source's index may have changed: drop the shown list so
+          // the picker reloads it (the host drops its cache for the id too).
+          if (srcForm.id === '' || srcForm.id === sourceId) setSourceList(null)
+        } catch (failure) {
+          setSrcError(String(failure?.message ?? failure))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      /** Delete one user source; fall back to the built-in if it was open. */
+      const deleteSource = async (id) => {
+        if (!window.confirm(t('srcDeleteConfirm'))) return
+        setBusy(true)
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'delete-source', id }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
+          setSources(Array.isArray(payload.sources) ? payload.sources : [])
+          setSrcError('')
+          if (id === sourceId) {
+            setSourceId('default')
+            setSourceList(null)
+          }
+        } catch (failure) {
+          setSrcError(String(failure?.message ?? failure))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      // Source maintenance: one row per configured source with edit/delete,
+      // plus an add-or-edit form. The built-in row is listed but not editable.
+      const sourceRowStyle = {
+        display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '8px 10px',
+        borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.06))',
+      }
+      const sourceManagePane = srcManaging === false ? null : h('div', {
+        style: {
+          display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px', padding: '10px',
+          borderRadius: '10px', border: '1px solid var(--dsw-alias-border, rgba(128,128,128,.25))',
+        },
+      },
+        h('div', { className: 'wd-field-label' }, t('srcManageTitle')),
+        (sources ?? []).map((source) => h('div', { key: source.id, style: sourceRowStyle },
+          h('div', { style: { minWidth: 0, flex: '1 1 auto' } },
+            h('div', { style: { fontSize: '13px', fontWeight: 600, display: 'flex', gap: '6px', alignItems: 'center' } },
+              source.name,
+              source.builtin === true ? h('span', { className: 'wd-tag' }, t('srcBuiltin')) : null,
+              source.enabled === false ? h('span', { className: 'wd-tag warn' }, t('srcDisabled')) : null,
+            ),
+            h('div', { style: { fontSize: '11.5px', opacity: 0.75, wordBreak: 'break-all', marginTop: '2px' } }, source.url),
+          ),
+          source.builtin === true ? null : h('div', { style: { display: 'flex', gap: '6px', flex: '0 0 auto' } },
+            h('button', {
+              type: 'button', className: 'wd-btn sm', disabled: busy,
+              onClick: () => { setSrcForm({ id: source.id, name: source.name, url: source.url, enabled: source.enabled !== false }); setSrcError('') },
+            }, t('srcEdit')),
+            h('button', {
+              type: 'button', className: 'wd-btn sm', disabled: busy,
+              onClick: () => void deleteSource(source.id),
+            }, t('srcDelete')),
+          ),
+        )),
+        srcForm === null ? null : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' } },
+          h('input', {
+            className: 'wd-input', placeholder: t('srcName'), value: srcForm.name,
+            onChange: (event) => setSrcForm({ ...srcForm, name: event.currentTarget.value }),
+          }),
+          h('input', {
+            className: 'wd-input', placeholder: t('srcUrlPlaceholder'), value: srcForm.url,
+            style: { fontFamily: 'monospace', fontSize: '12px' },
+            onChange: (event) => setSrcForm({ ...srcForm, url: event.currentTarget.value }),
+          }),
+          h('label', { className: 'wd-check' },
+            h('input', {
+              type: 'checkbox', checked: srcForm.enabled,
+              onChange: (event) => setSrcForm({ ...srcForm, enabled: event.currentTarget.checked }),
+            }),
+            t('srcEnabled'),
+          ),
+          h('div', { style: { display: 'flex', gap: '8px' } },
+            h('button', { type: 'button', className: 'wd-btn primary', disabled: busy || srcForm.url.trim() === '', onClick: () => void saveSource() }, t('srcSave')),
+            h('button', { type: 'button', className: 'wd-btn', disabled: busy, onClick: () => setSrcForm(null) }, t('cancel')),
+          ),
+        ),
+        srcError === '' ? null : h('div', { className: 'wd-foot', style: { color: '#e5484d' } }, srcError),
+        h('div', { style: { display: 'flex', gap: '8px' } },
+          h('button', {
+            type: 'button', className: 'wd-btn sm', disabled: busy || srcForm !== null,
+            onClick: () => { setSrcForm({ id: '', name: '', url: '', enabled: true }); setSrcError('') },
+          }, t('srcAdd')),
+        ),
+      )
 
       const onlineSourcePane = h('section', { key: 'market-online', className: 'wd-card' },
         h('div', { className: 'wd-card-head' },
@@ -1843,12 +1839,36 @@ window.__ModuleLoader__.load({
             onClick: () => void loadSource(),
           }, t('refresh')),
         ),
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
+          sources === null
+            ? h('span', { className: 'wd-foot' }, t('loading'))
+            : h('select', {
+                className: 'wd-select',
+                value: sourceId,
+                style: { maxWidth: '320px' },
+                'aria-label': t('srcPick'),
+                onChange: (event) => {
+                  setSourceId(event.currentTarget.value)
+                  setSourceList(null)
+                  setSourceError('')
+                },
+              },
+              sources.map((source) => h('option', { key: source.id, value: source.id },
+                `${source.name}${source.builtin === true ? `（${t('srcBuiltin')}）` : ''}${source.enabled === false ? `（${t('srcDisabled')}）` : ''}`)),
+            ),
+          h('button', {
+            type: 'button',
+            className: 'wd-btn sm',
+            onClick: () => setSrcManaging(!srcManaging),
+          }, t('srcManage')),
+        ),
         h('input', {
           className: 'wd-input',
           placeholder: t('srcSearch'),
           value: sourceQuery,
           onChange: (event) => setSourceQuery(event.currentTarget.value),
         }),
+        sourceManagePane,
         sourceLoading
           ? h('div', { className: 'wd-empty' }, t('loading'))
           : sourceError !== ''
@@ -1882,35 +1902,9 @@ window.__ModuleLoader__.load({
                 ),
       )
 
-      const marketTab = [
-        onlineSourcePane,
-        h('section', { key: 'market-list', className: 'wd-card' },
-          h('div', { className: 'wd-card-head' },
-            h('div', null,
-              h('div', { className: 'wd-card-title' }, t('tabMarket')),
-              h('div', { className: 'wd-card-hint' }, t('marketHint')),
-            ),
-            h('button', {
-              type: 'button',
-              className: 'wd-btn sm',
-              disabled: busy,
-              onClick: () => void loadMarket(),
-            }, t('refresh')),
-          ),
-          marketList === null
-            ? h('div', { className: 'wd-empty' }, t('loading'))
-            : marketEntries.length === 0
-              ? h('div', { className: 'wd-empty' }, t('marketEmpty'))
-              : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-                  marketEntries.map((item) => marketBanner(item)),
-                ),
-        ),
-        marketPreviewPane,
-        externalImportPane,
-      ]
-
-      // The market is a source for persona cards, not a separate destination.
-      // One collapsed group keeps the persona page short without hiding it.
+      // The market group is a source for persona cards, not a separate
+      // destination. One collapsed group keeps the persona page short.
+      const marketTab = [onlineSourcePane]
       const marketOpen = personaOpen.market !== false
       const marketBlock = h('section', { key: 'market', className: 'wd-card' },
         h('button', {
@@ -1923,7 +1917,6 @@ window.__ModuleLoader__.load({
           h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
             h('path', { d: 'M6 3.5 10.5 8 6 12.5' }))),
         h('span', { className: 'wd-tree-name' }, t('tabMarket')),
-        h('span', { className: 'wd-tree-count' }, marketList === null ? '…' : `${marketEntries.length}`),
         h('span', { className: 'wd-tree-hint' }, t('marketHint')),
         ),
         marketOpen ? h('div', { className: 'wd-collapse-body' }, ...marketTab) : null,

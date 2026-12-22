@@ -1,3 +1,9 @@
+## 1.4.0 — 2026-12-23
+
+- **删掉本地模板市场**：`market/*.json` 只读模板目录、列表、预览、导入（宿主 `MARKET_DIR`/`listMarket`/`cleanMarketEntry`/`list-market`/`import-market`，前端 `marketList`/`marketPreview`/`marketBanner`/`marketPreviewPane`/「模板市场」分区与相关文案）全部移除；`market/` 目录不再随包发布。早期从市场导入的卡保留 `market` 来源标记，仅作展示。
+- **导入合并为一个**：人设卡页的「从角色库导入」和「外部源导入」合并成一个「导入」折叠区，从上到下三段：角色库（ROLE.md）→ AGENTS.md → 外部角色卡（粘贴 JSON / SKILL.md、选 PNG）。在线源点「导入」后自动展开这个区并滚动到映射预览。
+- **第三方源手动维护**：在线源新增源下拉与「维护源」面板——添加/编辑/删除第三方卡库（给 `index.json` 完整 URL 或以 `/` 结尾的目录地址）、启用/停用；内置源 `dsh-character-cards` 只读保留。宿主端 `state.sources` 持久化到状态文件，新增 `list-sources`/`save-source`/`delete-source`，`list-source`/`fetch-source-card` 按 `sourceId` 取源；索引缓存按源 id 分键，改源即失效。
+
 ## 1.3.6 — 2026-12-23
 
 - **在线源弄回来**：在 1.3.5 基础上恢复 1.3.4 删掉的在线源功能。宿主端 `EXTERNAL_SOURCE` + `loadSourceIndex` + `list-source`/`fetch-source-card` 处理器；前端 `sourceList`/`sourceMeta`/`sourceQuery`/`sourceError`/`sourceLoading` state、`loadSource`/`importSourceCard`、`onlineSourcePane` 面板、`srcOnlineTitle`/`srcOnlineHint`/`srcSearch`/`srcEmpty`/`srcImport` 文案（中英）、`externalImportId` 稳定 id。模板市场组里重新长出「在线源」分区。

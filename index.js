@@ -373,13 +373,6 @@ const PERSONA_TEMPLATES = {
   },
 }
 
-/**
- * The bundled template-market directory. Templates ship inside the plugin
- * package, so the market is a read-only view of files that are already here:
- * no network, no hosting, nothing to keep in sync.
- */
-const MARKET_DIR = join(dirname(fileURLToPath(import.meta.url)), 'market')
-
 /** The default online source: a third-party card library, read-only. */
 const EXTERNAL_SOURCE = {
   name: 'dsh-character-cards',
@@ -390,6 +383,64 @@ const EXTERNAL_SOURCE = {
     'https://raw.githubusercontent.com/cswfwm/dsh-character-cards/main/',
   ],
   indexFile: 'index.json',
+}
+
+/**
+ * The built-in source, as the settings page sees it. It is always present and
+ * cannot be edited or deleted; the user-configured sources sit next to it.
+ */
+function builtinSourceRow() {
+  return {
+    id: 'default',
+    name: EXTERNAL_SOURCE.name,
+    url: EXTERNAL_SOURCE.mirrors[0] + EXTERNAL_SOURCE.indexFile,
+    enabled: true,
+    builtin: true,
+  }
+}
+
+/**
+ * The fetch bases for one source. The built-in source keeps its mirror list;
+ * a user source stores one index URL — a URL ending in `/` is a directory
+ * base and gets `index.json` appended, otherwise the URL is the index file
+ * itself and the base is everything up to the last `/`.
+ * @param {object} source - a source row (built-in or user-configured).
+ * @returns {string[]} base URLs, each ending in `/`.
+ */
+function sourceBases(source) {
+  if (source === null || source === undefined) return []
+  if (source.builtin === true) return EXTERNAL_SOURCE.mirrors
+  const url = typeof source.url === 'string' ? source.url.trim() : ''
+  if (!/^https?:\/\//i.test(url)) return []
+  if (url.endsWith('/')) return [url]
+  const cut = url.lastIndexOf('/')
+  return cut < 0 ? [] : [url.slice(0, cut + 1)]
+}
+
+/**
+ * The index file name for one source, resolved the same way as `sourceBases`.
+ * @param {object} source - a source row.
+ * @returns {string} the file name appended to each base.
+ */
+function sourceIndexFile(source) {
+  if (source !== null && source !== undefined && source.builtin === true) return EXTERNAL_SOURCE.indexFile
+  const url = source === null || source === undefined ? '' : String(source.url ?? '').trim()
+  if (url === '' || url.endsWith('/')) return 'index.json'
+  return url.slice(url.lastIndexOf('/') + 1)
+}
+
+/**
+ * One user-configured source, recovered defensively. The built-in id is
+ * reserved: a stored row claiming it is dropped rather than merged.
+ * @param {unknown} raw - one stored source row.
+ * @returns {object|null} the row, or null when it is not usable.
+ */
+function cleanSourceEntry(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = idOf(raw.id)
+  const url = text(raw.url)
+  if (id === '' || id === 'default' || !/^https?:\/\//i.test(url)) return null
+  return { id, name: text(raw.name).slice(0, 60), url: url.slice(0, 500), enabled: raw.enabled !== false }
 }
 
 /** One JSON fetch with a timeout; returns the parsed body or throws. */
@@ -406,27 +457,35 @@ async function fetchTextWithTimeout(url, timeoutMs = 15000) {
   return response.text()
 }
 
-/** The online source index cache: { at, source, cards }. */
-let sourceCache = null
+/** The online-source index caches, keyed by source id: { at, source, cards }. */
+const sourceCaches = new Map()
 
 /**
- * Fetch the default source's index, trying each mirror in order.
+ * Fetch one source's index, trying each base in order. A result is cached for
+ * ten minutes per source; `save-source` and `delete-source` drop their entry
+ * so an edited URL is re-read immediately.
+ * @param {object} source - a source row (built-in or user-configured).
  * @returns {Promise<{ at: number, source: object, cards: Array<object> }>} the index.
  */
-async function loadSourceIndex() {
-  if (sourceCache !== null && Date.now() - sourceCache.at < 600_000) return sourceCache
+async function loadSourceIndex(source) {
+  const key = source.id || 'default'
+  const cached = sourceCaches.get(key)
+  if (cached !== undefined && Date.now() - cached.at < 600_000) return cached
+  const bases = sourceBases(source)
+  if (bases.length === 0) throw new Error('源地址不是 http(s) URL')
+  const indexFile = sourceIndexFile(source)
   let lastError = null
-  for (const base of EXTERNAL_SOURCE.mirrors) {
+  for (const base of bases) {
     try {
-      const index = await fetchJsonWithTimeout(base + EXTERNAL_SOURCE.indexFile)
+      const index = await fetchJsonWithTimeout(base + indexFile)
       if (index === null || typeof index !== 'object' || !Array.isArray(index.cards)) {
         throw new Error('index has no cards array')
       }
-      sourceCache = {
+      const entry = {
         at: Date.now(),
         source: {
-          name: typeof index.name === 'string' && index.name !== '' ? index.name : EXTERNAL_SOURCE.name,
-          license: typeof index.license === 'string' && index.license !== '' ? index.license : EXTERNAL_SOURCE.license,
+          name: typeof index.name === 'string' && index.name !== '' ? index.name : source.name,
+          license: typeof index.license === 'string' && index.license !== '' ? index.license : '',
           count: index.cards.length,
           updatedAt: typeof index.updatedAt === 'string' ? index.updatedAt : '',
         },
@@ -440,7 +499,8 @@ async function loadSourceIndex() {
             file: card.file,
           })),
       }
-      return sourceCache
+      sourceCaches.set(key, entry)
+      return entry
     } catch (error) {
       lastError = error
     }
@@ -1106,6 +1166,11 @@ function cleanState(raw) {
     const entry = cleanLoreEntry(raw4)
     if (entry !== null && lorebook[entry.id] === undefined) lorebook[entry.id] = entry
   }
+  // User-configured online sources: one row per third-party card library.
+  // A row that is not a usable http(s) URL is dropped, not fatal.
+  const sources = Array.isArray(source.sources)
+    ? source.sources.map(cleanSourceEntry).filter((entry) => entry !== null)
+    : []
   const presetOverrides = {}
   const storedOverrides = source.presetOverrides !== null && typeof source.presetOverrides === 'object' ? source.presetOverrides : {}
   for (const [rawId, raw2] of Object.entries(storedOverrides)) {
@@ -1133,6 +1198,7 @@ function cleanState(raw) {
     deletedPresets,
     personas,
     lorebook,
+    sources,
   }
 }
 
@@ -1151,80 +1217,8 @@ function serializeState(state) {
     deletedPresets: { ...(state.deletedPresets ?? {}) },
     personas: { ...state.personas },
     lorebook: { ...state.lorebook },
+    sources: (state.sources ?? []).map((entry) => ({ ...entry })),
   }
-}
-
-/**
- * One template-market entry, recovered defensively.
- *
- * A market file is a persona card plus market metadata (id, version, author,
- * license, tag). The card fields go through the same `cleanPersona` a saved
- * card goes through, so a market file cannot smuggle a section past the table.
- *
- * @param {unknown} raw - parsed JSON of one market file.
- * @returns {object|null} the entry, or null when it is not usable.
- */
-function cleanMarketEntry(raw) {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
-  const persona = cleanPersona(raw)
-  if (persona === null) return null
-  return {
-    ...persona,
-    marketId: idOf(raw.marketId ?? raw.id) || persona.id,
-    version: text(raw.version) || '0.0.0',
-    author: text(raw.author).slice(0, 60),
-    license: text(raw.license).slice(0, 40) || 'MIT',
-    tag: text(raw.tag).slice(0, 40),
-    hint: text(raw.hint).slice(0, 200),
-    // An optional avatar: a data URL or a path the market file carries, shown
-    // on the big card. Empty string when the file has none.
-    avatar: text(raw.avatar).slice(0, 400000),
-    // Whether the entry ships scripts (an Agent Skills folder with scripts/,
-    // or a card that declares a script field). The big card flags it.
-    scripts: raw.scripts !== undefined && raw.scripts !== null ? raw.scripts : null,
-  }
-}
-
-/**
- * List the bundled market: every usable `market/*.json`, newest version first.
- *
- * A file that fails to parse is skipped with a log line, never fatal — the
- * market page shows what is usable and the bad file does not take the page
- * with it.
- *
- * @returns {Promise<object[]>} entries, each `{ entry, file }`.
- */
-async function listMarket() {
-  let names
-  try {
-    names = await readdir(MARKET_DIR)
-  } catch {
-    return []
-  }
-  const entries = []
-  for (const file of names.sort()) {
-    if (!file.endsWith('.json')) continue
-    let raw
-    try {
-      raw = JSON.parse(await readFile(join(MARKET_DIR, file), 'utf8'))
-    } catch (error) {
-      continue // a bad file is skipped, not fatal
-    }
-    const entry = cleanMarketEntry(raw)
-    if (entry === null) continue
-    entries.push({ entry, file })
-  }
-  // Newest version first, so the list opens with what was published last.
-  const compare = (a, b) => {
-    const va = a.entry.version.split('.').map((part) => Number.parseInt(part, 10) || 0)
-    const vb = b.entry.version.split('.').map((part) => Number.parseInt(part, 10) || 0)
-    for (let i = 0; i < 3; i += 1) {
-      const diff = (vb[i] ?? 0) - (va[i] ?? 0)
-      if (diff !== 0) return diff
-    }
-    return a.entry.marketId.localeCompare(b.entry.marketId)
-  }
-  return entries.sort(compare)
 }
 
 /**
@@ -1285,7 +1279,7 @@ export function apply(ctx, config = {}) {
   }
 
   /** @type {{ version: number, enabled: boolean, workspaces: Record<string, { model: object|null, agentPreset: string|null, permissionPreset: string|null }>, presets: Record<string, { id: string, name: string, description: string, tools: string[] }> }} */
-  let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, presetOverrides: {}, deletedPresets: {}, personas: {}, lorebook: {} }
+  let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, presetOverrides: {}, deletedPresets: {}, personas: {}, lorebook: {}, sources: [] }
   let saving = Promise.resolve()
 
   const ready = (async () => {
@@ -1932,76 +1926,85 @@ export function apply(ctx, config = {}) {
       return { status: 200, payload: await snapshot() }
     }
 
-    if (action === 'list-market') {
-      // Read-only view of the bundled market: the client sends nothing but the
-      // action name, and the answer carries every entry with its sections.
-      const entries = await listMarket()
-      return { status: 200, payload: { ok: true, market: entries } }
+    if (action === 'list-sources') {
+      // The source rows the settings page maintains: the built-in default
+      // first, then the user-configured ones. Read-only on the built-in.
+      return { status: 200, payload: { ok: true, sources: [builtinSourceRow(), ...(state.sources ?? [])] } }
     }
 
-    if (action === 'import-market') {
-      const wanted = text(body.marketId)
-      if (wanted === '') return { status: 400, payload: { ok: false, error: 'missing marketId' } }
-      const entries = await listMarket()
-      const found = entries.find((item) => item.entry.marketId === wanted)
-      if (found === undefined) {
-        return { status: 404, payload: { ok: false, error: `unknown market entry: ${wanted}` } }
+    if (action === 'save-source') {
+      // Add or update one user source. The URL is the source's index URL: a
+      // directory base ending in `/` or a full index.json URL. The built-in
+      // default cannot be overwritten.
+      const url = text(body.url)
+      if (!/^https?:\/\//i.test(url)) {
+        return { status: 400, payload: { ok: false, error: '源地址必须是 http(s) URL' } }
       }
-      const source = found.entry
-      // The card keeps the market's own id; a collision with an existing card is
-      // the market id's problem to resolve, so the import says which one wins.
-      const personaId = idOf(source.id) || idOf(source.marketId)
-      const persona = {
-        id: personaId,
-        name: source.name,
-        description: source.description,
-        template: source.template,
-        sections: { ...source.sections },
-        roleMd: null,
-        media: {},
-        // Where this card came from: the market file and its version, so the
-        // page can show it and a later re-import can compare.
-        market: {
-          marketId: source.marketId,
-          version: source.version,
-          file: found.file,
-          importedAt: new Date().toISOString(),
-        },
+      const id = idOf(body.id) || idOf(text(body.name)) || `src-${Date.now().toString(36)}`
+      if (id === 'default') return { status: 400, payload: { ok: false, error: '内置源不可覆盖' } }
+      let host = ''
+      try { host = new URL(url).host } catch { host = '' }
+      const entry = {
+        id,
+        name: text(body.name).slice(0, 60) || host || '未命名源',
+        url: url.slice(0, 500),
+        enabled: body.enabled !== false,
       }
-      const replaced = state.personas[personaId] !== undefined
-      state.personas = { ...state.personas, [personaId]: persona }
+      const rest = (state.sources ?? []).filter((item) => item.id !== id)
+      state.sources = [...rest, entry].sort((a, b) => a.id.localeCompare(b.id))
+      sourceCaches.delete(id)
       await persist()
-      const answer = await snapshot()
-      return {
-        status: 200,
-        payload: replaced
-          ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自模板市场 ${source.marketId} v${source.version}）` }
-          : answer,
+      return { status: 200, payload: { ok: true, sources: [builtinSourceRow(), ...state.sources] } }
+    }
+
+    if (action === 'delete-source') {
+      const id = idOf(body.id)
+      if (id === '' || id === 'default') return { status: 400, payload: { ok: false, error: 'unknown source' } }
+      const rest = (state.sources ?? []).filter((item) => item.id !== id)
+      if (rest.length === (state.sources ?? []).length) {
+        return { status: 404, payload: { ok: false, error: 'unknown source' } }
       }
+      state.sources = rest
+      sourceCaches.delete(id)
+      await persist()
+      return { status: 200, payload: { ok: true, sources: [builtinSourceRow(), ...state.sources] } }
     }
 
     if (action === 'list-source') {
-      // The default online source's index: a read-only view the page can
-      // browse and search. The host fetches (no CORS, no token) and caches.
+      // One source's index: a read-only view the page can browse and search.
+      // The host fetches (no CORS, no token) and caches per source.
+      const wanted = text(body.sourceId)
+      const source = wanted === '' || wanted === 'default'
+        ? builtinSourceRow()
+        : (state.sources ?? []).find((item) => item.id === idOf(wanted))
+      if (source === undefined) return { status: 404, payload: { ok: false, error: 'unknown source' } }
+      if (source.enabled === false) return { status: 409, payload: { ok: false, error: '该源已停用，先在「维护源」里启用' } }
       try {
-        const source = await loadSourceIndex()
-        return { status: 200, payload: { ok: true, source: source.source, cards: source.cards } }
+        const index = await loadSourceIndex(source)
+        return { status: 200, payload: { ok: true, source: index.source, cards: index.cards } }
       } catch (error) {
         return { status: 502, payload: { ok: false, error: `在线源拉取失败：${error?.message ?? error}` } }
       }
     }
 
     if (action === 'fetch-source-card') {
-      // One card from the default online source: fetch the file, parse it as
-      // a Tavern card, and return both the mapped draft (for the preview) and
-      // the raw text (so confirming reuses `import-external` unchanged).
+      // One card from one online source: fetch the file, parse it as a Tavern
+      // card, and return both the mapped draft (for the preview) and the raw
+      // text (so confirming reuses `import-external` unchanged).
+      const wanted = text(body.sourceId)
+      const source = wanted === '' || wanted === 'default'
+        ? builtinSourceRow()
+        : (state.sources ?? []).find((item) => item.id === idOf(wanted))
+      if (source === undefined) return { status: 404, payload: { ok: false, error: 'unknown source' } }
       const file = text(body.file)
       if (file === '' || file.includes('..') || file.startsWith('/')) {
         return { status: 400, payload: { ok: false, error: 'missing file' } }
       }
+      const bases = sourceBases(source)
+      if (bases.length === 0) return { status: 400, payload: { ok: false, error: '源地址不是 http(s) URL' } }
       let raw = null
       let lastError = null
-      for (const base of EXTERNAL_SOURCE.mirrors) {
+      for (const base of bases) {
         try {
           raw = await fetchTextWithTimeout(base + file)
           break
