@@ -20,6 +20,7 @@
  * 2026-12-09 起：主人定的长期工作。
  */
 import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -1275,6 +1276,16 @@ export function apply(ctx, config = {}) {
   const stateFile = typeof config.stateFile === 'string' && config.stateFile.trim() !== ''
     ? config.stateFile.trim()
     : join(dshHome(), 'agent-switch.json')
+
+  /** One line per API call, appended to a dedicated file next to the state.
+   *  The framework's logger levels filter info out, and the next "the button
+   *  does nothing" report needs the evidence, not a guess. */
+  const apiLogFile = join(dirname(stateFile), 'agent-switch-api.log')
+  function apiLog(line) {
+    try {
+      appendFileSync(apiLogFile, `${new Date().toISOString()} ${line}\n`)
+    } catch { /* logging must never break the API */ }
+  }
 
   /** @type {{ version: number, enabled: boolean, workspaces: Record<string, { model: object|null, agentPreset: string|null, permissionPreset: string|null }>, presets: Record<string, { id: string, name: string, description: string, tools: string[] }> }} */
   let state = { version: STATE_VERSION, enabled: true, workspaces: {}, presets: {}, presetOverrides: {}, deletedPresets: {}, personas: {}, lorebook: {} }
@@ -2801,6 +2812,11 @@ function autoBindRules() {
   ctx.inject(['webServer'], (scoped) => {
     const webServer = scoped.get('webServer')
     if (webServer === undefined) return
+    // ctx.logger is a factory (logger(name)), not an object — the earlier
+    // `ctx.logger?.info?.()` form resolved to undefined and logged nothing.
+    // Note: info-level lines are level-filtered by the host's exporter, so
+    // request evidence goes through apiLog() instead.
+    const logger = typeof ctx.logger === 'function' ? ctx.logger('agent-switch') : null
     scoped.effect(() => {
       const handler = (req, res) => {
         void (async () => {
@@ -2831,6 +2847,7 @@ function autoBindRules() {
               return
             }
             const answer = await dispatch(body)
+            apiLog(`${typeof body?.action === 'string' ? body.action : '?'} -> ${answer.status}`)
             sendJson(res, answer.status, answer.payload)
             return
           }
@@ -2846,7 +2863,7 @@ function autoBindRules() {
         })
       }
       const dispose = webServer.register({ kind: 'prefix', path: prefix, auth: 'anonymous', handler })
-      ctx.logger?.info?.(`[agent-switch] settings API mounted at ${prefix} (state: ${stateFile})`)
+      logger?.info?.(`settings API mounted at ${prefix} (state: ${stateFile})`)
       return dispose
     }, 'agent-switch.api')
   })

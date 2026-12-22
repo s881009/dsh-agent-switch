@@ -773,8 +773,12 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ action: 'parse-external', kind, payload }),
           })
-          const result = await response.json().catch(() => ({}))
-          if (!response.ok || result.ok === false) throw new Error(result.error || `HTTP ${response.status}`)
+          const result = await response.json().catch(() => null)
+          // A 200 with a non-JSON body (a gateway auth page, for example) must
+          // not reach the preview as an undefined draft: that crashes the tree.
+          if (!response.ok || result === null || result.ok === false || result.draft === null || result.draft === undefined) {
+            throw new Error(result?.error || `HTTP ${response.status}`)
+          }
           setExternalDraft(result.draft)
         } catch (failure) {
           setExternalDraft(null)
@@ -819,8 +823,14 @@ window.__ModuleLoader__.load({
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ action: 'fetch-source-card', file: card.file }),
           })
-          const payload = await response.json().catch(() => ({}))
-          if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
+          const payload = await response.json().catch(() => null)
+          // Same guard as parseExternal: a 200 non-JSON body (gateway auth page)
+          // must surface as an error note, not as an undefined draft that
+          // crashes the preview tree.
+          if (!response.ok || payload === null || payload.ok === false || payload.draft === null || payload.draft === undefined
+            || typeof payload.raw !== 'string') {
+            throw new Error(payload?.error || `HTTP ${response.status}`)
+          }
           setExternalKind('tavern-json')
           setExternalPayload(payload.raw)
           setExternalDraft(payload.draft)
