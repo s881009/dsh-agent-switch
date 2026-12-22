@@ -380,6 +380,74 @@ const PERSONA_TEMPLATES = {
  */
 const MARKET_DIR = join(dirname(fileURLToPath(import.meta.url)), 'market')
 
+/** The default online source: a third-party card library, read-only. */
+const EXTERNAL_SOURCE = {
+  name: 'dsh-character-cards',
+  license: 'CC0-1.0',
+  mirrors: [
+    'https://fastly.jsdelivr.net/gh/cswfwm/dsh-character-cards@main/',
+    'https://cdn.jsdelivr.net/gh/cswfwm/dsh-character-cards@main/',
+    'https://raw.githubusercontent.com/cswfwm/dsh-character-cards/main/',
+  ],
+  indexFile: 'index.json',
+}
+
+/** One JSON fetch with a timeout; returns the parsed body or throws. */
+async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), headers: { accept: 'application/json' } })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return response.json()
+}
+
+/** One text fetch with a timeout; returns the body or throws. */
+async function fetchTextWithTimeout(url, timeoutMs = 15000) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  return response.text()
+}
+
+/** The online source index cache: { at, source, cards }. */
+let sourceCache = null
+
+/**
+ * Fetch the default source's index, trying each mirror in order.
+ * @returns {Promise<{ at: number, source: object, cards: Array<object> }>} the index.
+ */
+async function loadSourceIndex() {
+  if (sourceCache !== null && Date.now() - sourceCache.at < 600_000) return sourceCache
+  let lastError = null
+  for (const base of EXTERNAL_SOURCE.mirrors) {
+    try {
+      const index = await fetchJsonWithTimeout(base + EXTERNAL_SOURCE.indexFile)
+      if (index === null || typeof index !== 'object' || !Array.isArray(index.cards)) {
+        throw new Error('index has no cards array')
+      }
+      sourceCache = {
+        at: Date.now(),
+        source: {
+          name: typeof index.name === 'string' && index.name !== '' ? index.name : EXTERNAL_SOURCE.name,
+          license: typeof index.license === 'string' && index.license !== '' ? index.license : EXTERNAL_SOURCE.license,
+          count: index.cards.length,
+          updatedAt: typeof index.updatedAt === 'string' ? index.updatedAt : '',
+        },
+        cards: index.cards
+          .filter((card) => card !== null && typeof card === 'object' && typeof card.file === 'string' && card.file !== '')
+          .map((card) => ({
+            id: typeof card.id === 'string' ? card.id : '',
+            name: typeof card.name === 'string' && card.name !== '' ? card.name : (typeof card.id === 'string' ? card.id : ''),
+            tags: Array.isArray(card.tags) ? card.tags.filter((tag) => typeof tag === 'string').slice(0, 6) : [],
+            description: typeof card.description === 'string' ? card.description.slice(0, 200) : '',
+            file: card.file,
+          })),
+      }
+      return sourceCache
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError ?? new Error('no mirror reachable')
+}
+
 /** The full section list a template offers, with its own default switch. */
 function sectionsOf(template) {
   const wanted = new Set(template.sections)
@@ -1912,6 +1980,49 @@ export function apply(ctx, config = {}) {
       }
     }
 
+    if (action === 'list-source') {
+      // The default online source's index: a read-only view the page can
+      // browse and search. The host fetches (no CORS, no token) and caches.
+      try {
+        const source = await loadSourceIndex()
+        return { status: 200, payload: { ok: true, source: source.source, cards: source.cards } }
+      } catch (error) {
+        return { status: 502, payload: { ok: false, error: `在线源拉取失败：${error?.message ?? error}` } }
+      }
+    }
+
+    if (action === 'fetch-source-card') {
+      // One card from the default online source: fetch the file, parse it as
+      // a Tavern card, and return both the mapped draft (for the preview) and
+      // the raw text (so confirming reuses `import-external` unchanged).
+      const file = text(body.file)
+      if (file === '' || file.includes('..') || file.startsWith('/')) {
+        return { status: 400, payload: { ok: false, error: 'missing file' } }
+      }
+      let raw = null
+      let lastError = null
+      for (const base of EXTERNAL_SOURCE.mirrors) {
+        try {
+          raw = await fetchTextWithTimeout(base + file)
+          break
+        } catch (error) {
+          lastError = error
+        }
+      }
+      if (raw === null) {
+        return { status: 502, payload: { ok: false, error: `卡片拉取失败：${lastError?.message ?? lastError}` } }
+      }
+      let cardRaw
+      try {
+        cardRaw = JSON.parse(raw)
+      } catch (error) {
+        return { status: 400, payload: { ok: false, error: `invalid JSON: ${error?.message ?? error}` } }
+      }
+      const card = parseTavernCard(cardRaw)
+      if (card === null) return { status: 400, payload: { ok: false, error: 'no name field in the card' } }
+      const draft = mapExternalSource({ kind: 'tavern', card })
+      return { status: 200, payload: { ok: true, draft, raw } }
+    }
 
     if (action === 'parse-external') {
       // Parse an external source without saving: the client sends the raw

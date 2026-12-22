@@ -70,6 +70,11 @@ window.__ModuleLoader__.load({
       marketNote: '导入后是一张普通卡，随便改；来源会记在卡上。',
       marketSections: '段',
       marketScripts: '附带脚本',
+      srcOnlineTitle: '在线源',
+      srcOnlineHint: '从默认在线卡库直接找到喜欢的 Agent：浏览 → 导入。源由他人维护，本插件只读不托管。',
+      srcSearch: '搜索名字 / 标签 / 简介…',
+      srcEmpty: '没有匹配的卡。',
+      srcImport: '导入',
       extTitle: '外部源导入',
       extHint: '粘贴角色卡 JSON（SillyTavern V2/V3）、SKILL.md，或选一张嵌了角色卡的 PNG。解析 → 预览 → 确认导入。',
       extPastePlaceholder: '粘贴角色卡 JSON 或 SKILL.md 正文…',
@@ -221,6 +226,11 @@ window.__ModuleLoader__.load({
       marketNote: 'An imported card is an ordinary card — edit it freely; its source is recorded on the card.',
       marketSections: 'sections',
       marketScripts: 'ships scripts',
+      srcOnlineTitle: 'Online source',
+      srcOnlineHint: 'Browse a default online card library and import an Agent you like. The source is maintained by others; this plugin only reads it.',
+      srcSearch: 'Search name / tags / description…',
+      srcEmpty: 'No matching card.',
+      srcImport: 'Import',
       extTitle: 'External sources',
       extHint: 'Paste a character card JSON (SillyTavern V2/V3) or a SKILL.md, or pick a PNG with an embedded card. Parse → preview → confirm.',
       extPastePlaceholder: 'Paste a character card JSON or a SKILL.md…',
@@ -655,8 +665,17 @@ window.__ModuleLoader__.load({
     }
     const tokensOf = (value) => Math.round(bytesOf(value) / 3.2)
 
-    /** Concatenation of the card's always-on sections: what actually ships each turn. */
-    const alwaysTextOf = (persona, template) => template.sections
+    /**
+     * Concatenation of the card's always-on sections: what actually ships each turn.
+     *
+     * `specs` is the flat section table (`data.personaSections`), the same list the
+     * editor and the banner use — cards no longer carry a nested template object,
+     * so this must read the array itself. Reading `template.sections` here made
+     * every persona banner throw `Cannot read properties of undefined (reading
+     * 'filter')` and crashed the whole `main` slot, which is why the plugin
+     * panel opened blank.
+     */
+    const alwaysTextOf = (persona, specs) => (Array.isArray(specs) ? specs : [])
       .filter((spec) => persona.sections?.[spec.key]?.on === true)
       .map((spec) => persona.sections?.[spec.key]?.text ?? '')
       .join('')
@@ -689,6 +708,15 @@ window.__ModuleLoader__.load({
       /** Market tab state: the entry being previewed, and the list snapshot. */
       const [marketPreview, setMarketPreview] = useState(null)
       const [marketList, setMarketList] = useState(null)
+      /** Online-source state: the card list, its metadata, the search query, and errors. */
+      const [sourceList, setSourceList] = useState(null)
+      const [sourceMeta, setSourceMeta] = useState(null)
+      const [sourceQuery, setSourceQuery] = useState('')
+      const [sourceError, setSourceError] = useState('')
+      const [sourceLoading, setSourceLoading] = useState(false)
+      /** Stable source-card id carried from `importSourceCard` so re-importing
+       *  the same card overwrites instead of creating a duplicate. */
+      const [externalImportId, setExternalImportId] = useState('')
       /** External-source import state: pasted text, the parsed draft, and the last error. */
       const [externalText, setExternalText] = useState('')
       const [externalDraft, setExternalDraft] = useState(null)
@@ -743,6 +771,59 @@ window.__ModuleLoader__.load({
         if (marketList === null) void loadMarket()
       }, [marketList, loadMarket])
 
+      /** Fetch the online source's index and show it as a browsable list. */
+      const loadSource = useCallback(async () => {
+        setSourceLoading(true)
+        setSourceError('')
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'list-source' }),
+          })
+          const payload = await response.json().catch(() => ({}))
+          if (!response.ok || payload.ok === false) throw new Error(payload.error || `HTTP ${response.status}`)
+          setSourceList(Array.isArray(payload.cards) ? payload.cards : [])
+          setSourceMeta(payload.source ?? null)
+        } catch (failure) {
+          setSourceList([])
+          setSourceError(String(failure?.message ?? failure))
+        } finally {
+          setSourceLoading(false)
+        }
+      }, [])
+
+      // The online source lives inside the persona tab's market group, so it
+      // is preloaded once the page opens, like the bundled market list.
+      useEffect(() => {
+        if (sourceList === null) void loadSource()
+      }, [sourceList, loadSource])
+
+      /** Fetch one card from the online source and show it in the preview. */
+      const importSourceCard = useCallback(async (card) => {
+        setNote('')
+        try {
+          const response = await fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'fetch-source-card', file: card.file }),
+          })
+          const payload = await response.json().catch(() => null)
+          // Same guard as parseExternal: a 200 non-JSON body (gateway auth page)
+          // must surface as an error note, not as an undefined draft that
+          // crashes the preview tree.
+          if (!response.ok || payload === null || payload.ok === false || payload.draft === null || payload.draft === undefined
+            || typeof payload.raw !== 'string') {
+            throw new Error(payload?.error || `HTTP ${response.status}`)
+          }
+          setExternalKind('tavern-json')
+          setExternalPayload(payload.raw)
+          setExternalDraft(payload.draft)
+          setExternalImportId(String(card.id ?? ''))
+        } catch (failure) {
+          setNote(String(failure?.message ?? failure))
+        }
+      }, [])
 
       /** Parse one external source through the host and keep the draft. */
       const parseExternal = useCallback(async (kind, payload) => {
@@ -825,12 +906,34 @@ window.__ModuleLoader__.load({
         return Array.isArray(list) ? list.filter((group) => Array.isArray(group.models) && group.models.length > 0) : []
       }, [catalog])
 
+      /**
+       * A model selection rides in the option's `value` attribute, so the
+       * encoding has to survive an HTML round trip.
+       *
+       * It used to be `provider + NUL + model`. Measured in the browser: a
+       * re-parsed markup turns that NUL into U+FFFD, after which
+       * `select.value` matches no option, `change` hands over an empty
+       * string, and `decode` returns null — which silently cleared the model
+       * the owner had picked. JSON carries no control characters and needs no
+       * separator escaping, so it survives serialization intact.
+       */
       const encode = (selection) =>
-        selection === null || selection === undefined ? '' : `${selection.provider}\u0000${selection.model}`
+        selection === null || selection === undefined
+          ? ''
+          : JSON.stringify({ provider: selection.provider, model: selection.model })
       const decode = (value) => {
         if (typeof value !== 'string' || value === '') return null
-        const at = value.indexOf('\u0000')
-        return at <= 0 ? null : { provider: value.slice(0, at), model: value.slice(at + 1) }
+        let parsed
+        try {
+          parsed = JSON.parse(value)
+        } catch {
+          return null
+        }
+        if (parsed === null || typeof parsed !== 'object') return null
+        const { provider, model } = parsed
+        if (typeof provider !== 'string' || provider === '') return null
+        if (typeof model !== 'string' || model === '') return null
+        return { provider, model }
       }
 
       const deployment = data?.deploymentDefault ?? null
@@ -876,22 +979,44 @@ window.__ModuleLoader__.load({
       }
 
       /** Model select over the host catalog, grouped by provider. */
-      const ModelSelect = ({ value, onChange, emptyLabel, disabled }) =>
-        h('select', {
+      const ModelSelect = ({ value, onChange, emptyLabel, disabled }) => {
+        const encoded = encode(value)
+        // A model that left the catalog would render as a blank control: no
+        // option matches the value, so the browser falls back to nothing
+        // (selectedIndex -1) and the workspace row hides what it still uses.
+        // The plain select above shows a "（已不存在）" row; this one must too.
+        const listed = new Set()
+        for (const group of groups) {
+          for (const model of group.models) listed.add(encode({ provider: group.id, model: model.id }))
+        }
+        const missing = encoded !== '' && !listed.has(encoded)
+        return h('select', {
           className: 'wd-select',
-          value: encode(value),
+          value: encoded,
           disabled: disabled || groups.length === 0,
           onChange: (event) => onChange(decode(event.currentTarget.value)),
         },
         h('option', { value: '' }, groups.length === 0 ? '（暂无可用模型）' : emptyLabel),
+        missing
+          ? h('option', { value: encoded }, `${value.provider} / ${value.model}（已不存在）`)
+          : null,
         groups.map((group) =>
           h('optgroup', { key: group.id, label: group.name || group.id },
             group.models.map((model) =>
-              h('option', { key: model.id, value: encode({ provider: group.id, model: model.id }) }, model.name || model.id),
+              // The key must span the provider too: the same model id ships
+              // under more than one provider (`combo:stab-first` is offered
+              // by both `our-free-model` and `intern-ai`), and a key that
+              // repeats across groups makes React reuse the wrong option
+              // node — the menu then shows one model while saving another.
+              h('option', {
+                key: encode({ provider: group.id, model: model.id }),
+                value: encode({ provider: group.id, model: model.id }),
+              }, model.name || model.id),
             ),
           ),
         ),
         )
+      }
 
       const presetOptions = roster.map((preset) => ({
         value: preset.id,
@@ -1670,7 +1795,7 @@ window.__ModuleLoader__.load({
                   // The kind the parse used is the kind the import uses; the
                   // payload is what that parse actually parsed (pasted text, a
                   // file's base64, or a fetched source card's raw JSON).
-                  void post({ action: 'import-external', kind: externalKind, payload: externalPayload, id: draft.name }).then((ok) => {
+                  void post({ action: 'import-external', kind: externalKind, payload: externalPayload, id: externalImportId || draft.name }).then((ok) => {
                     if (ok) {
                       setNote(t('extImported'))
                       setExternalDraft(null)
@@ -1692,7 +1817,73 @@ window.__ModuleLoader__.load({
         )
       })()
 
+      // The online source is a browsable list: filter by name / id / tags /
+      // description, then each card's 「导入」 goes through the same parse →
+      // preview → confirm flow as a pasted card.
+      const sourceCards = (sourceList ?? []).filter((card) => {
+        const query = sourceQuery.trim().toLowerCase()
+        if (query === '') return true
+        return card.name.toLowerCase().includes(query) || card.id.toLowerCase().includes(query)
+          || (card.tags ?? []).some((tag) => tag.toLowerCase().includes(query))
+          || card.description.toLowerCase().includes(query)
+      })
+
+      const onlineSourcePane = h('section', { key: 'market-online', className: 'wd-card' },
+        h('div', { className: 'wd-card-head' },
+          h('div', null,
+            h('div', { className: 'wd-card-title' }, t('srcOnlineTitle')),
+            h('div', { className: 'wd-card-hint' }, sourceMeta === null
+              ? t('srcOnlineHint')
+              : `${sourceMeta.name} · ${sourceMeta.count} 张 · ${sourceMeta.license}${sourceMeta.updatedAt ? ` · ${sourceMeta.updatedAt}` : ''}`),
+          ),
+          h('button', {
+            type: 'button',
+            className: 'wd-btn sm',
+            disabled: busy || sourceLoading,
+            onClick: () => void loadSource(),
+          }, t('refresh')),
+        ),
+        h('input', {
+          className: 'wd-input',
+          placeholder: t('srcSearch'),
+          value: sourceQuery,
+          onChange: (event) => setSourceQuery(event.currentTarget.value),
+        }),
+        sourceLoading
+          ? h('div', { className: 'wd-empty' }, t('loading'))
+          : sourceError !== ''
+            ? h('div', { className: 'wd-foot', style: { color: '#e5484d' } }, sourceError)
+            : sourceCards.length === 0
+              ? h('div', { className: 'wd-empty' }, t('srcEmpty'))
+              : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '420px', overflowY: 'auto' } },
+                  sourceCards.map((card) => h('div', {
+                    key: card.id || card.file,
+                    style: {
+                      display: 'flex', gap: '10px', alignItems: 'flex-start', padding: '8px 10px',
+                      borderRadius: '10px', background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.06))',
+                    },
+                  },
+                  h('div', { style: { minWidth: 0, flex: '1 1 auto' } },
+                    h('div', { style: { fontSize: '13.5px', fontWeight: 600 } }, card.name),
+                    h('div', { style: { fontSize: '12px', opacity: 0.85, marginTop: '2px', lineHeight: 1.5 } }, card.description),
+                    (card.tags ?? []).length > 0
+                      ? h('div', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' } },
+                          card.tags.map((tag) => h('span', { className: 'wd-tag', key: tag }, tag)))
+                      : null,
+                  ),
+                  h('button', {
+                    type: 'button',
+                    className: 'wd-btn sm',
+                    style: { flex: '0 0 auto' },
+                    disabled: busy,
+                    onClick: () => void importSourceCard(card),
+                  }, t('srcImport')),
+                  )),
+                ),
+      )
+
       const marketTab = [
+        onlineSourcePane,
         h('section', { key: 'market-list', className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
             h('div', null,

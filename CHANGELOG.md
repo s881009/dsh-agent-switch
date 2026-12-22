@@ -1,3 +1,7 @@
+## 1.3.6 — 2026-12-23
+
+- **在线源弄回来**：在 1.3.5 基础上恢复 1.3.4 删掉的在线源功能。宿主端 `EXTERNAL_SOURCE` + `loadSourceIndex` + `list-source`/`fetch-source-card` 处理器；前端 `sourceList`/`sourceMeta`/`sourceQuery`/`sourceError`/`sourceLoading` state、`loadSource`/`importSourceCard`、`onlineSourcePane` 面板、`srcOnlineTitle`/`srcOnlineHint`/`srcSearch`/`srcEmpty`/`srcImport` 文案（中英）、`externalImportId` 稳定 id。模板市场组里重新长出「在线源」分区。
+
 ## 1.3.5 — 2026-12-22
 
 - **模板市场挪到人设卡页最前面**，并且默认展开——它是给新卡挑模板的地方，不该埋在下面。
