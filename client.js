@@ -1878,8 +1878,8 @@ window.__ModuleLoader__.load({
       )
 
       const marketTab = [
-        defaultSourcePane,
         onlineSourcePane,
+        defaultSourcePane,
         h('section', { key: 'market-list', className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
             h('div', null,
