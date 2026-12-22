@@ -487,8 +487,8 @@ function mapRoleDocument(source) {
  * @param {{ sections: object[] }} template - the card's template.
  * @returns {Array<{ key: string, label: string, limit: number, on: boolean }>} extra specs.
  */
-function extraSectionsOf(incoming, template) {
-  const known = new Set(sectionsOf(template).map((spec) => spec.key))
+function extraSectionsOf(incoming, knownSpecs) {
+  const known = new Set(knownSpecs.map((spec) => spec.key))
   const out = []
   for (const [key, section] of Object.entries(incoming ?? {})) {
     if (known.has(key) || section === null || typeof section !== 'object') continue
@@ -504,6 +504,8 @@ function extraSectionsOf(incoming, template) {
 const PERSONA_HARD_LIMIT = 3000
 /** Ceiling for the sections that are actually on: only those are sent every turn. */
 const PERSONA_ALWAYS_LIMIT = 1500
+/** Soft guide for one card's total length: above this the page says so. */
+const PERSONA_GUIDE_LIMIT = 2400
 
 /** Resolve a template by id, falling back to 极简. */
 function templateOf(id) {
@@ -882,7 +884,7 @@ function cleanPersona(raw) {
   const template = templateOf(text(raw.template))
   const sections = {}
   const stored = raw.sections !== null && typeof raw.sections === 'object' ? raw.sections : {}
-  for (const spec of [...sectionsOf(template), ...extraSectionsOf(stored, template)]) {
+  for (const spec of [...PERSONA_SECTIONS, ...extraSectionsOf(stored, PERSONA_SECTIONS)]) {
     const section = stored[spec.key]
     if (section === null || typeof section !== 'object') continue
     const body = text(section.text).slice(0, 4000)
@@ -1565,6 +1567,11 @@ export function apply(ctx, config = {}) {
         ...persona,
         media: cleanMedia(persona.media),
       })),
+      // The flat section table every card draws from. The templates stay in
+      // the data model for old cards, but the page no longer groups by them.
+      personaSections: PERSONA_SECTIONS.map((spec) => ({
+        key: spec.key, label: spec.label, limit: spec.limit, on: spec.on === true, layer: spec.layer ?? 'L1',
+      })),
       personaTemplates: Object.values(PERSONA_TEMPLATES).map((template) => ({
         id: template.id,
         name: template.name,
@@ -1656,7 +1663,7 @@ export function apply(ctx, config = {}) {
       const sections = {}
       const overs = []
       let total = 0
-      for (const spec of [...sectionsOf(template), ...extraSectionsOf(incoming, template)]) {
+      for (const spec of [...PERSONA_SECTIONS, ...extraSectionsOf(incoming, PERSONA_SECTIONS)]) {
         const section = incoming[spec.key]
         const bodyText = text(section?.text).slice(0, 4000)
         if (bodyText === '') continue
@@ -1688,8 +1695,8 @@ export function apply(ctx, config = {}) {
       }
       const notes = []
       if (overs.length > 0) notes.push(`有段超出建议长度：${overs.join('、')}（照存，不截断）`)
-      if (total > template.total) {
-        notes.push(`共 ${total} 字，超过本模板建议的 ${template.total} 字，每轮大约多花 ${Math.round(total / 2)} token；长背景建议按需读取`)
+      if (total > PERSONA_GUIDE_LIMIT) {
+        notes.push(`共 ${total} 字，超过建议的 ${PERSONA_GUIDE_LIMIT} 字，每轮大约多花 ${Math.round(total / 2)} token；长背景建议按需读取`)
       }
       const over = notes.length === 0 ? undefined : notes.join('；')
       const persona = {

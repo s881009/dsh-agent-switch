@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
       inheritPersona: '跟随系统默认人设',
       personaHint: '分段注入：只开需要的那几段，其余不占 token。默认只注入一句话。',
       personaNew: '新建人设卡',
+      personaAllSections: '所有段都能开，只开需要的那几段；不注入的段不占 token。',
       personaEdit: '编辑人设卡',
       personaEmpty: '还没有人设卡。',
       personaGroupEmpty: '这一类还没有卡。',
@@ -239,6 +240,7 @@ window.__ModuleLoader__.load({
       inheritPersona: 'Follow the system default persona',
       personaHint: 'Sectioned injection: only enabled sections cost tokens.',
       personaNew: 'New persona',
+      personaAllSections: 'Every section is available — turn on only the ones you need; a section that is off costs no tokens.',
       personaEdit: 'Edit persona',
       personaEmpty: 'No persona yet.',
       personaGroupEmpty: 'No card in this group yet.',
@@ -1145,22 +1147,17 @@ window.__ModuleLoader__.load({
       ]
 
       // ── tab: persona cards ────────────────────────────────────────────────
-      const templateList = Array.isArray(data?.personaTemplates) ? data.personaTemplates : []
-      const templateById = (id) => templateList.find((item) => item.id === id) ?? templateList[0] ?? { id: 'minimal', name: '极简', total: 120, sections: [] }
+      // Cards are no longer split into template categories: one flat section
+      // table serves every card, so the editor and the banner read the same
+      // list of sections.
+      const sectionSpecs = Array.isArray(data?.personaSections) ? data.personaSections : []
       /** The label a section key gets in the editor tree and the external preview. */
-      const sectionLabelOf = (key) => {
-        for (const template of templateList) {
-          const spec = template.sections?.find((item) => item.key === key)
-          if (spec !== undefined) return spec.label
-        }
-        return key
-      }
+      const sectionLabelOf = (key) => sectionSpecs.find((item) => item.key === key)?.label ?? key
 
       const personaBanner = (persona, index) => {
-        const template = templateById(persona.template)
-        const enabled = template.sections.filter((spec) => persona.sections?.[spec.key]?.on === true)
-        const firstOn = template.sections.find((spec) => persona.sections?.[spec.key]?.on === true)
-          ?? template.sections[0]
+        const enabled = sectionSpecs.filter((spec) => persona.sections?.[spec.key]?.on === true)
+        const firstOn = sectionSpecs.find((spec) => persona.sections?.[spec.key]?.on === true)
+          ?? sectionSpecs[0]
         const brief = persona.sections?.[firstOn?.key]?.text ?? ''
         const bound = rows.filter((row) => row.persona === persona.id).map((row) => row.title || row.path)
         const avatar = persona.media?.avatar === null || persona.media?.avatar === undefined
@@ -1181,9 +1178,8 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'wd-banner-desc' }, brief === '' ? '—' : brief),
           h('div', { className: 'wd-banner-foot' },
-            h('span', { className: 'wd-tag on' }, template.name),
-            h('span', { className: 'wd-tag' }, `${enabled.length}/${template.sections.length}`),
-            h('span', { className: 'wd-tag' }, `≈${tokensOf(alwaysTextOf(persona, template))} token/轮`),
+            h('span', { className: 'wd-tag' }, `${enabled.length}/${sectionSpecs.length}`),
+            h('span', { className: 'wd-tag' }, `≈${tokensOf(alwaysTextOf(persona, sectionSpecs))} token/轮`),
             persona.roleMd ? h('span', { className: 'wd-tag' }, t('personaSourceRole')) : null,
             persona.source?.kind === 'agents-md' ? h('span', { className: 'wd-tag' }, t('personaSourceAgents')) : null,
             h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px' } },
@@ -1217,37 +1213,6 @@ window.__ModuleLoader__.load({
           ),
         )
       }
-
-      // One group per template, so the three names read as branches of one tree
-      // instead of three parallel tabs that looked like the same thing.
-      const personaTree = templateList.map((option) => {
-        const members = personas.filter((persona) => (persona.template ?? 'minimal') === option.id)
-        const open = personaOpen[option.id] === true
-        return h('section', { key: option.id, className: 'wd-card' },
-          h('button', {
-            type: 'button',
-            className: 'wd-tree-head',
-            'aria-expanded': open ? 'true' : 'false',
-            onClick: () => setPersonaOpen({ ...personaOpen, [option.id]: !open }),
-          },
-          h('span', { className: 'wd-tree-caret', style: { transform: open ? 'rotate(90deg)' : 'none' } },
-            h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
-              h('path', { d: 'M6 3.5 10.5 8 6 12.5' })),
-          ),
-          h('span', { className: 'wd-tree-name' }, option.name),
-          h('span', { className: 'wd-tree-count' }, `${members.length}`),
-          h('span', { className: 'wd-tree-hint' }, option.hint),
-          ),
-          open
-            ? h('div', { className: 'wd-tree-body' },
-                members.length === 0
-                  ? h('div', { className: 'wd-empty' }, t('personaGroupEmpty'))
-                  : h('div', { className: 'wd-grid' },
-                      members.map((persona, index) => personaBanner(persona, index))),
-              )
-            : null,
-        )
-      })
 
       // ── lorebook ─────────────────────────────────────────────────────────
       // Keyword-triggered settings: an entry injects its content when one of
@@ -1398,9 +1363,11 @@ window.__ModuleLoader__.load({
           ),
           personas.length === 0
             ? h('div', { className: 'wd-empty' }, t('personaEmpty'))
-            : h('div', { className: 'wd-foot' }, t('personaNote')),
+            : h('div', null,
+                h('div', { className: 'wd-foot' }, t('personaNote')),
+                h('div', { className: 'wd-grid' }, personas.map((persona, index) => personaBanner(persona, index))),
+              ),
         ),
-        ...personaTree,
 
         h('section', { key: 'persona-import', className: 'wd-card' },
           h('button', {
@@ -1486,7 +1453,6 @@ window.__ModuleLoader__.load({
       const marketBanner = (item) => {
         const entry = item.entry
         const imported = importedIds.has(entry.marketId)
-        const template = templateById(entry.template)
         const sectionCount = Object.keys(entry.sections ?? {}).length
         const alwaysChars = Object.values(entry.sections ?? {})
           .filter((section) => section.on === true)
@@ -1525,7 +1491,6 @@ window.__ModuleLoader__.load({
             ),
           ),
           h('div', { className: 'wd-market-foot' },
-            h('span', { className: 'wd-tag on' }, entry.tag || template.name),
             h('span', { className: 'wd-tag' }, `v${entry.version}`),
             h('span', { className: 'wd-tag' }, `${sectionCount} ${t('marketSections')}`),
             alwaysChars > 0 ? h('span', { className: 'wd-tag' }, `≈${tokensOf(Object.values(entry.sections ?? {}).filter((s) => s.on === true).map((s) => s.text ?? '').join(''))} token/轮`) : null,
@@ -1541,8 +1506,7 @@ window.__ModuleLoader__.load({
 
       const marketPreviewPane = marketPreview === null ? null : (() => {
         const entry = marketPreview.entry
-        const template = templateById(entry.template)
-        const specs = template.sections.filter((spec) => entry.sections?.[spec.key] !== undefined)
+        const specs = sectionSpecs.filter((spec) => entry.sections?.[spec.key] !== undefined)
         const used = specs.reduce((sum, spec) => sum + (entry.sections?.[spec.key]?.text?.length ?? 0), 0)
         const always = specs
           .filter((spec) => entry.sections?.[spec.key]?.on === true)
@@ -1557,7 +1521,6 @@ window.__ModuleLoader__.load({
             h('div', { className: 'wd-meter' }, `${used} 字 · 常驻 ${always.length} 字 · ≈${tokensOf(always)} token/轮`),
           ),
           h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' } },
-            h('span', { className: 'wd-tag on' }, entry.tag || template.name),
             h('span', { className: 'wd-tag' }, `v${entry.version}`),
             entry.author === '' ? null : h('span', { className: 'wd-tag' }, `${t('marketAuthor')}：${entry.author}`),
             h('span', { className: 'wd-tag' }, entry.license),
@@ -1757,7 +1720,7 @@ window.__ModuleLoader__.load({
 
       // The market is a source for persona cards, not a separate destination.
       // One collapsed group keeps the persona page short without hiding it.
-      const marketOpen = personaOpen.market === true
+      const marketOpen = personaOpen.market !== false
       const marketBlock = h('section', { key: 'market', className: 'wd-card' },
         h('button', {
           type: 'button',
@@ -1775,10 +1738,6 @@ window.__ModuleLoader__.load({
         marketOpen ? h('div', { className: 'wd-collapse-body' }, ...marketTab) : null,
       )
 
-      // The list's first group starts open so the tree is not a wall of arrows.
-      if (templateList.length > 0 && personaOpen[templateList[0].id] === undefined) {
-        setPersonaOpen({ ...personaOpen, [templateList[0].id]: true })
-      }
       // The editor's identity layer starts open too: it is the one always filled.
       if (personaDraft !== null && personaOpen.L1 === undefined) {
         setPersonaOpen({ ...personaOpen, L1: true })
@@ -1787,40 +1746,20 @@ window.__ModuleLoader__.load({
       if (personaDraftRef.current !== personaDraft) personaDraftRef.current = personaDraft
 
       const personaEditor = personaDraft === null ? null : (() => {
-        const template = templateById(personaDraft.template)
-        const used = template.sections.reduce((sum, spec) => sum + (personaDraft.sections?.[spec.key]?.text?.length ?? 0), 0)
-        const alwaysText = template.sections
+        const used = sectionSpecs.reduce((sum, spec) => sum + (personaDraft.sections?.[spec.key]?.text?.length ?? 0), 0)
+        const alwaysText = sectionSpecs
           .filter((spec) => personaDraft.sections?.[spec.key]?.on === true)
           .map((spec) => personaDraft.sections?.[spec.key]?.text ?? '')
           .join('')
         const always = alwaysText.length
-        const switchTemplate = (nextId) => {
-          const next = templateById(nextId)
-          const sections = { ...personaDraft.sections }
-          for (const spec of next.sections) {
-            if (sections[spec.key] === undefined) sections[spec.key] = { on: spec.on === true, text: '' }
-          }
-          setPersonaDraft({ ...personaDraft, template: next.id, sections })
-        }
         return h('section', { className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
             h('div', null,
               h('div', { className: 'wd-card-title' }, personaDraft.id === '' ? t('personaNew') : t('personaEdit')),
-              h('div', { className: 'wd-card-hint' }, template.hint),
+              h('div', { className: 'wd-card-hint' }, t('personaAllSections')),
             ),
             h('div', { className: `wd-meter${always > 1500 ? ' over' : ''}` },
               `本卡 ${used} 字 · 常驻 ${always} 字 · ≈${tokensOf(alwaysText)} token/轮`),
-          ),
-          h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
-            templateList.map((option) =>
-              h('button', {
-                key: option.id,
-                type: 'button',
-                className: `wd-btn sm${option.id === template.id ? ' primary' : ''}`,
-                disabled: busy,
-                onClick: () => switchTemplate(option.id),
-              }, option.name),
-            ),
           ),
           h('input', {
             className: 'wd-input',
@@ -1848,7 +1787,7 @@ window.__ModuleLoader__.load({
           ),
 
           ...['L1', 'L2', 'L3'].map((id) => {
-            const specs = template.sections.filter((spec) => (spec.layer ?? 'L1') === id)
+            const specs = sectionSpecs.filter((spec) => (spec.layer ?? 'L1') === id)
             const open = personaOpen[id] === true
             const lit = specs.filter((spec) => personaDraft.sections?.[spec.key]?.on === true).length
             return h('div', { key: id, className: 'wd-tree-group' },
@@ -2090,7 +2029,7 @@ window.__ModuleLoader__.load({
           ? workspaceTab
           : tab === 'presets'
             ? [...presetTab, editor ?? null]
-            : [...personaTab, marketBlock, personaEditor],
+            : [marketBlock, ...personaTab, personaEditor],
       )
     }
 
