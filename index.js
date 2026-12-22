@@ -751,10 +751,6 @@ function mediaFileOf(personaId, slot) {
  * @returns {Promise<{ status?: number, error?: string, file?: string }>} the outcome.
  */
 const MEDIA_MAX_BYTES = 2 * 1024 * 1024
-/** One Live2D model file: textures and moc3 run bigger than a slot image. */
-const LIVE2D_MAX_FILE_BYTES = 16 * 1024 * 1024
-/** Settings-endpoint body ceiling: a whole Live2D model folder in one request. */
-const LIVE2D_BODY_LIMIT = 48 * 1024 * 1024
 
 async function storeMedia(personaId, slot, dataUrl) {
   const extension = dataUrlType(dataUrl)
@@ -771,33 +767,27 @@ async function storeMedia(personaId, slot, dataUrl) {
     return { status: 413, error: `image is over ${Math.round(MEDIA_MAX_BYTES / 1024 / 1024)} MB` }
   }
   const root = mediaRoot(personaId)
-  const directory = DIRECTORY_SLOTS.has(slot)
-  const existing = mediaFileOf(personaId, slot)
-  const folder = directory ? (existing ?? `${slot}-${Date.now().toString(36)}`) : ''
-  const file = directory ? join(folder, `${slot}${extension}`) : `${slot}${extension}`
-  const target = directory ? join(root, folder, `${slot}${extension}`) : join(root, file)
+  const file = `${slot}${extension}`
+  const target = join(root, file)
   await mkdir(dirname(target), { recursive: true })
   await writeFile(target, body)
   // One file per slot: whatever the card pointed at before is gone. The caller
   // owns the state, so this only reports what it wrote and what it replaced.
   const replaced = mediaFileOf(personaId, slot)
-  if (replaced !== null && replaced !== (directory ? folder : file)) {
+  if (replaced !== null && replaced !== file) {
     try {
-      await rm(join(root, replaced), { recursive: directory, force: true })
+      await rm(join(root, replaced), { force: true })
     } catch {
       /* the old file is already gone */
     }
   }
-  return { file: directory ? folder : file, replaced }
+  return { file, replaced }
 }
 
 /** One card's image ceiling; the route refuses more than this. */
 
 /** One media slot: a file name inside the persona's media directory. */
-const MEDIA_SLOTS = ['avatar', 'full', 'card', 'anim', 'live2d']
-
-/** Slots that hold a directory of files rather than one image. */
-const DIRECTORY_SLOTS = new Set(['live2d'])
+const MEDIA_SLOTS = ['avatar', 'full', 'card', 'anim']
 
 /** Image types the media route serves, with the content type each one gets. */
 const MEDIA_TYPES = {
@@ -811,14 +801,6 @@ const MEDIA_TYPES = {
   // Transparent motion: webm carries alpha, apng animates, gif is the fallback.
   '.webm': 'video/webm',
   '.apng': 'image/apng',
-  // Live2D model files (a directory slot serves these by relative path).
-  '.moc3': 'application/octet-stream',
-  '.pmx': 'application/octet-stream',
-  '.json': 'application/json',
-  '.physics3.json': 'application/json',
-  '.motion3.json': 'application/json',
-  '.exp3.json': 'application/json',
-  '.model3.json': 'application/json',
 }
 
 /**
@@ -1827,127 +1809,6 @@ export function apply(ctx, config = {}) {
       }
     }
 
-    if (action === 'save-live2d') {
-      // Store a Live2D model folder for one card. The client sends the files
-      // it picked (a directory upload carries a relative path per file); the
-      // host writes them under <media>/<card>/live2d-<stamp>/ keeping the
-      // relative structure, and the card records the folder name. Paths are
-      // checked against the folder root so nothing escapes it.
-      const personaId = idOf(body.id)
-      if (personaId === '' || state.personas[personaId] === undefined) {
-        return { status: 404, payload: { ok: false, error: 'unknown persona' } }
-      }
-      const files = Array.isArray(body.files) ? body.files : []
-      if (files.length === 0) return { status: 400, payload: { ok: false, error: 'no files' } }
-      const root = mediaRoot(personaId)
-      const folder = `live2d-${Date.now().toString(36)}`
-      const folderRoot = join(root, folder)
-      const written = []
-      for (const file of files) {
-        if (file === null || typeof file !== 'object') continue
-        const rel = text(file.path).replace(/^\/+/, '')
-        if (rel === '' || rel.includes('..')) continue
-        const dataUrl = text(file.dataUrl)
-        // A model folder carries more than images: the entry and motion files
-        // are JSON, the rig is .moc3/.pmx. The data: prefix is still required
-        // (it is what the client sends), but the extension whitelist follows
-        // the file's own extension, not the image types.
-        const dotAt = rel.lastIndexOf('.')
-        const extension = dotAt < 0 ? '' : rel.slice(dotAt).toLowerCase()
-        const allowed = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.moc3', '.pmx', '.json', '.physical']
-        if (!allowed.includes(extension) && !extension.endsWith('.json')) continue
-        if (!dataUrl.startsWith('data:')) continue
-        let bytes
-        try {
-          bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
-        } catch {
-          continue
-        }
-        if (bytes.length === 0 || bytes.length > LIVE2D_MAX_FILE_BYTES) continue
-        const target = join(folderRoot, rel)
-        // The resolved path must stay inside the folder.
-        const resolved = join(folderRoot, rel)
-        if (!resolved.startsWith(folderRoot + '/') && resolved !== folderRoot) continue
-        await mkdir(dirname(target), { recursive: true })
-        await writeFile(target, bytes)
-        written.push(rel)
-      }
-      if (written.length === 0) return { status: 400, payload: { ok: false, error: 'no usable files' } }
-      // The old folder goes: a card carries one Live2D model at a time.
-      const previous = state.personas[personaId].media?.live2d
-      if (previous !== null && previous !== undefined && previous !== folder) {
-        try {
-          await rm(join(root, previous), { recursive: true, force: true })
-        } catch {
-          /* already gone */
-        }
-      }
-      const persona = state.personas[personaId]
-      persona.media = { ...(persona.media ?? {}), live2d: folder }
-      await persist()
-      const answer = await snapshot()
-      return { status: 200, payload: { ...answer, live2dFiles: written, folder } }
-    }
-
-    if (action === 'clear-live2d') {
-      const personaId = idOf(body.id)
-      if (personaId === '' || state.personas[personaId] === undefined) {
-        return { status: 404, payload: { ok: false, error: 'unknown persona' } }
-      }
-      const persona = state.personas[personaId]
-      const folder = persona.media?.live2d
-      if (folder !== null && folder !== undefined && folder !== '') {
-        try {
-          await rm(join(mediaRoot(personaId), folder), { recursive: true, force: true })
-        } catch {
-          /* already gone */
-        }
-      }
-      persona.media = { ...(persona.media ?? {}), live2d: null }
-      await persist()
-      return { status: 200, payload: await snapshot() }
-    }
-
-    if (action === 'list-live2d') {
-      // Read a card's Live2D model folder: the .model3.json entry plus the
-      // motion/expression groups it declares, so the stage can bind motions
-      // and the editor can show what the model carries.
-      const personaId = idOf(body.id)
-      if (personaId === '' || state.personas[personaId] === undefined) {
-        return { status: 404, payload: { ok: false, error: 'unknown persona' } }
-      }
-      const folder = state.personas[personaId].media?.live2d
-      if (folder === null || folder === undefined || folder === '') {
-        return { status: 200, payload: { ok: true, model: null, files: [] } }
-      }
-      const root = mediaRoot(personaId)
-      const folderRoot = join(root, folder)
-      let files = []
-      try {
-        const walk = async (dir, prefix) => {
-          const entries = await readdir(dir, { withFileTypes: true })
-          for (const entry of entries) {
-            const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`
-            if (entry.isDirectory()) await walk(join(dir, entry.name), rel)
-            else files.push(rel)
-          }
-        }
-        await walk(folderRoot, '')
-      } catch {
-        files = []
-      }
-      // The entry file: the first *.model3.json found (shallowest first).
-      const entryFile = files.filter((file) => file.endsWith('.model3.json')).sort((a, b) => a.split('/').length - b.split('/').length)[0] ?? null
-      let model = null
-      if (entryFile !== null) {
-        try {
-          model = JSON.parse(await readFile(join(folderRoot, entryFile), 'utf8'))
-        } catch {
-          model = null
-        }
-      }
-      return { status: 200, payload: { ok: true, model, files, entryFile, folder } }
-    }
 
     if (action === 'save-lore') {
       const id = idOf(body.id) || `lore-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -2755,23 +2616,16 @@ function autoBindRules() {
    */
   const serveMedia = async (req, res, rest) => {
     const parts = rest.split('/').filter((part) => part !== '')
-    // A still slot is <persona>/<slot>/<file> (3 parts); a directory slot
-    // (live2d) carries a path inside the model folder, so anything from
-    // <persona>/<slot>/<a>/<b>/… is accepted and rejoined below.
     if (parts.length < 3) {
       sendJson(res, 404, { ok: false, error: 'not found' })
       return
     }
-    // personaId and slot are normalized ids; the file path is used verbatim
-    // (only URL-decoded) because model files are case-sensitive.
-    const [personaIdRaw, slotRaw, ...fileParts] = parts.map(decodeURIComponent)
+    // A still slot is <persona>/<slot>/<file>; the file name must already be
+    // recorded on the card, so a request can only reach a file this plugin
+    // stored.
+    const [personaIdRaw, slotRaw, fileName] = parts.map(decodeURIComponent)
     const personaId = idOf(personaIdRaw) || personaIdRaw
     const slot = idOf(slotRaw) || slotRaw
-    // A still slot carries one file name; a directory slot (live2d) carries a
-    // path inside the card's model folder, so the remaining parts rejoin.
-    // The path is used verbatim (only URL-decoded): idOf would lowercase it
-    // and break case-sensitive model files like Mao.model3.json.
-    const fileName = fileParts.join('/')
     if (!MEDIA_SLOTS.includes(slot)) {
       sendJson(res, 404, { ok: false, error: 'unknown media slot' })
       return
@@ -2784,20 +2638,7 @@ function autoBindRules() {
     }
     const root = mediaRoot(personaId)
     if (req.method === 'GET' || req.method === 'HEAD') {
-      // A directory slot serves whatever lives under its folder; a still slot
-      // serves only the name the card carries.
-      const directory = DIRECTORY_SLOTS.has(slot)
-      if (!directory && persona.media?.[slot] !== fileName) {
-        sendJson(res, 404, { ok: false, error: 'not found' })
-        return
-      }
-      const file = directory ? join(root, persona.media[slot] ?? '', fileName) : join(root, fileName)
-      // The file must stay inside the card's own directory.
-      const resolved = await realpath(file).catch(() => '')
-      if (directory && (resolved === '' || !resolved.startsWith(await realpath(root)))) {
-        sendJson(res, 404, { ok: false, error: 'not found' })
-        return
-      }
+      const file = join(root, fileName)
       try {
         const info = await stat(file)
         if (!info.isFile()) throw new Error('not a file')
@@ -2838,38 +2679,6 @@ function autoBindRules() {
     res.end()
   }
 
-  /**
-   * Serve one bundled stage script.
-   *
-   * The page's CSP is `script-src 'self'`, so the stage loads pixi and the
-   * live2d display from this plugin instead of a CDN. Only the two vendored
-   * files are reachable; anything else 404s.
-   *
-   * @param {import('node:http').IncomingMessage} req - the request.
-   * @param {import('node:http').ServerResponse} res - the response.
-   * @param {string} rest - the path after /stage/.
-   * @returns {Promise<void>} settles once the answer is written.
-   */
-  const STAGE_ASSETS = new Set(['pixi.min.js', 'pixi-live2d-display.min.js', 'live2d.min.js', 'live2dcubismcore.min.js'])
-  const serveStageAsset = async (req, res, rest) => {
-    const name = rest.split('/').filter((part) => part !== '').join('/')
-    if (!STAGE_ASSETS.has(name)) {
-      sendJson(res, 404, { ok: false, error: 'not found' })
-      return
-    }
-    const file = join(dirname(fileURLToPath(import.meta.url)), 'vendor', name)
-    try {
-      const body = await readFile(file)
-      res.writeHead(200, {
-        'content-type': 'application/javascript; charset=utf-8',
-        'cache-control': 'no-cache',
-        'content-length': body.length,
-      })
-      res.end(req.method === 'HEAD' ? undefined : body)
-    } catch {
-      sendJson(res, 404, { ok: false, error: 'not found' })
-    }
-  }
 
   // ── The settings page's small API ────────────────────────────────────────
   ctx.inject(['webServer'], (scoped) => {
@@ -2887,13 +2696,6 @@ function autoBindRules() {
             await serveMedia(req, res, tail.slice('/media/'.length))
             return
           }
-          // /stage/<file> serves the bundled stage scripts (pixi, live2d):
-          // the page's CSP is script-src 'self', so the stage loads them from
-          // here rather than a CDN. Only the two vendored files are reachable.
-          if (tail.startsWith('/stage/')) {
-            await serveStageAsset(req, res, tail.slice('/stage/'.length))
-            return
-          }
           if (tail !== '' && tail !== '/' && tail !== '/api') {
             sendJson(res, 404, { ok: false, error: 'not found' })
             return
@@ -2906,10 +2708,7 @@ function autoBindRules() {
           if (req.method === 'POST') {
             let body
             try {
-              // The settings API carries persona cards and Live2D model
-              // folders; a model folder is far bigger than a card, so the
-              // settings endpoint reads with a larger ceiling.
-              body = await readJsonBody(req, LIVE2D_BODY_LIMIT)
+              body = await readJsonBody(req)
             } catch (error) {
               sendJson(res, 400, { ok: false, error: error?.message ?? 'invalid body' })
               return

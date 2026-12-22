@@ -5,16 +5,20 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
+    /**
+     * Directory of the app document, without a trailing slash. DSH is served
+     * from the origin root directly and from behind a stripped mount prefix
+     * (for example /app/Harness/dsh) under the fnOS app gateway. Resolving
+     * against the document base keeps API and media URLs correct in both
+     * places.
+     */
+    const APP_BASE = new URL('.', document.baseURI).pathname.replace(/\/$/, '')
+
     /** Settings API of the host half. */
-    const API = '/agent-switch/api'
+    const API = `${APP_BASE}/agent-switch/api`
     const NS = 'agent-switch'
 
     /**
-     * Whether the Live2D stage tab is offered. The pixi 8 / pixi-live2d-display
-     * mismatch is fixed by seeding the model's renderer (see the model-load
-     * effect); the tab shows once the stage draws on a real page.
-     */
-    const STAGE_ENABLED = true
 
     /** Set in apply(); the page reads the Host model catalog through it. */
     let clientCtx = null
@@ -53,17 +57,6 @@ window.__ModuleLoader__.load({
       tabPresets: '预设管理',
       tabPersona: '人设卡',
       tabMarket: '模板市场',
-      tabStage: '舞台',
-      stageTitle: 'Live2D 舞台',
-      stageHint: '加载卡里的 Live2D 模型：走动或固定，几段动作随机循环。脚本从插件自己的 /stage 路由来，不走 CDN。',
-      stageNoCards: '还没有带 Live2D 模型的卡。先在卡编辑器里传一个模型文件夹。',
-      stageNoModel: '这张卡的模型文件夹里没有 .model3.json 入口。',
-      stageWalk: '走动',
-      stageLoadingScripts: '舞台脚本加载中…',
-      stageLoadingModel: '模型加载中…',
-      stageScale: '模型大小',
-      stageRunning: '舞台上：走动 + 动作随机循环',
-      stageRunningNoMotion: '舞台上：走动（模型没声明动作组，只有 Idle）',
       marketHint: '随插件发布的只读模板：看全文 → 导入成人设卡。改内容就升版本，旧版本留在 git 里。',
       marketImport: '导入',
       marketPreview: '预览',
@@ -105,16 +98,6 @@ window.__ModuleLoader__.load({
       mediaFull: '全身立绘',
       mediaCard: '角色卡图',
       mediaAnim: '透明动画',
-      mediaLive2d: 'Live2D',
-      live2dHint: '可选：模型文件夹（.model3.json 入口 + 贴图 + 动作/表情），折叠项',
-      live2dUpload: '上传模型文件夹',
-      live2dEmpty: '还没有模型。选一个 Live2D 模型文件夹上传。',
-      live2dEntry: '入口',
-      live2dFiles: '文件数',
-      live2dNoEntry: '文件夹里没找到 .model3.json 入口',
-      live2dUploaded: '模型已上传',
-      live2dCleared: '模型已清除',
-      live2dSaveFirst: '先保存卡片再传模型',
       mediaFiles: '个文件',
       mediaUpload: '换一张',
       mediaClear: '清除',
@@ -226,17 +209,6 @@ window.__ModuleLoader__.load({
       tabPresets: 'Presets',
       tabPersona: 'Persona',
       tabMarket: 'Market',
-      tabStage: 'Stage',
-      stageTitle: 'Live2D stage',
-      stageHint: 'Load the Live2D model a card carries: walk it or pin it, loop a few motions at random. Scripts come from the plugin\'s own /stage route, not a CDN.',
-      stageNoCards: 'No card with a Live2D model yet. Upload a model folder in the card editor first.',
-      stageNoModel: 'The model folder of this card has no .model3.json entry.',
-      stageWalk: 'Walk',
-      stageLoadingScripts: 'Loading stage scripts…',
-      stageLoadingModel: 'Loading model…',
-      stageScale: 'Model size',
-      stageRunning: 'On stage: walking + random motion loop',
-      stageRunningNoMotion: 'On stage: walking (the model declares no motion groups, Idle only)',
       marketHint: 'Read-only templates shipped with the plugin: preview the full text, then import it as a persona card.',
       marketImport: 'Import',
       marketPreview: 'Preview',
@@ -278,16 +250,6 @@ window.__ModuleLoader__.load({
       mediaFull: 'Full body',
       mediaCard: 'Card art',
       mediaAnim: 'Transparent motion',
-      mediaLive2d: 'Live2D',
-      live2dHint: 'Optional: a model folder (.model3.json entry + textures + motions/expressions), fold-out',
-      live2dUpload: 'Upload model folder',
-      live2dEmpty: 'No model yet. Pick a Live2D model folder to upload.',
-      live2dEntry: 'Entry',
-      live2dFiles: 'Files',
-      live2dNoEntry: 'No .model3.json entry in the folder',
-      live2dUploaded: 'Model uploaded',
-      live2dCleared: 'Model cleared',
-      live2dSaveFirst: 'Save the card first, then upload the model',
       mediaFiles: 'files',
       mediaUpload: 'Replace',
       mediaClear: 'Clear',
@@ -613,7 +575,7 @@ window.__ModuleLoader__.load({
 `
 
     /** Where one card's media is served from. */
-    const MEDIA_BASE = '/agent-switch/media'
+    const MEDIA_BASE = `${APP_BASE}/agent-switch/media`
 
     /** One upload slot: a preview, a replace button and a clear button. */
     function MediaSlot({ slot, personaId, persona, t, busy, setNote, onUploaded }) {
@@ -653,8 +615,6 @@ window.__ModuleLoader__.load({
         h('div', { className: 'wd-media-preview' },
           src === null
             ? h('span', { className: 'wd-media-empty' }, label)
-            : slot === 'live2d'
-              ? h('span', { className: 'wd-media-folder' }, file === null ? label : `${file} · ${t('mediaFiles')}`)
               : slot === 'anim'
               ? h('video', {
                   src,
@@ -686,166 +646,6 @@ window.__ModuleLoader__.load({
             onClick: () => onUploaded(null),
           }, t('mediaClear')),
         ),
-      )
-    }
-
-    /**
-     * The Live2D fold-out: an optional model folder the card carries.
-     *
-     * Collapsed by default so the five image slots stay the first thing; a
-     * card with a model shows the folder and its entry file, an empty card
-     * shows the upload button. Uploading picks a whole directory (the model
-     * folder), the host stores it under the card's media directory, and the
-     * list comes back from `list-live2d` so the stage can bind motions later.
-     */
-    function Live2dSlot({ personaId, persona, t, busy, setNote, onUploaded }) {
-      const [open, setOpen] = useState(false)
-      const [listing, setListing] = useState(null)
-      const [uploading, setUploading] = useState(false)
-      const folder = persona?.media?.live2d ?? null
-      const label = t('mediaLive2d')
-      const load = async () => {
-        if (personaId === '' || personaId === undefined) return
-        setListing('loading')
-        try {
-          const response = await fetch(API, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'list-live2d', id: personaId }),
-          })
-          const payload = await response.json().catch(() => ({}))
-          setListing(payload.ok === true ? payload : { ok: false, error: payload.error ?? 'failed' })
-        } catch (failure) {
-          setListing({ ok: false, error: String(failure?.message ?? failure) })
-        }
-      }
-      // A directory upload: every picked file carries its relative path.
-      const readDirectory = (input) => {
-        const picked = Array.from(input.files ?? [])
-        if (picked.length === 0) return
-        if (personaId === '' || personaId === undefined) {
-          setNote(t('live2dSaveFirst'))
-          return
-        }
-        setUploading(true)
-        let pending = picked.length
-        const files = []
-        const finish = () => {
-          pending -= 1
-          if (pending > 0) return
-          fetch(API, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'save-live2d', id: personaId, files }),
-          })
-            .then((response) => response.json())
-            .then((payload) => {
-              setUploading(false)
-              if (payload.ok === true) {
-                // The host returns the new folder name plus the fresh snapshot:
-                // use both, not the stale listing this fold-out loaded before
-                // the upload (it had no folder yet, so the draft stayed null
-                // and the stage saw no card until a full reload).
-                onUploaded(payload.folder ?? null, payload)
-                setNote(t('live2dUploaded'))
-                void load()
-              } else setNote(payload.error ?? t('mediaFailed'))
-            })
-            .catch(() => {
-              setUploading(false)
-              setNote(t('mediaFailed'))
-            })
-        }
-        for (const file of picked) {
-          const reader = new FileReader()
-          reader.onload = () => {
-            files.push({ path: file.webkitRelativePath || file.name, dataUrl: reader.result })
-            finish()
-          }
-          reader.onerror = finish
-          reader.readAsDataURL(file)
-        }
-      }
-      const clearModel = async () => {
-        setUploading(true)
-        try {
-          const response = await fetch(API, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'clear-live2d', id: personaId }),
-          })
-          const payload = await response.json().catch(() => ({}))
-          if (payload.ok === true) {
-            onUploaded(null, payload)
-            setNote(t('live2dCleared'))
-            void load()
-          } else setNote(payload.error ?? t('mediaFailed'))
-        } catch {
-          setNote(t('mediaFailed'))
-        } finally {
-          setUploading(false)
-        }
-      }
-      return h('div', { className: 'wd-media-slot' },
-        h('button', {
-          type: 'button',
-          className: 'wd-tree-head',
-          'aria-expanded': open ? 'true' : 'false',
-          onClick: () => {
-            const next = !open
-            setOpen(next)
-            if (next && listing === null) void load()
-          },
-        },
-        h('span', { className: 'wd-tree-caret', style: { transform: open ? 'rotate(90deg)' : 'none' } },
-          h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
-            h('path', { d: 'M6 3.5 10.5 8 6 12.5' })),
-        ),
-        h('span', { className: 'wd-tree-name' }, label),
-        h('span', { className: 'wd-tree-count' }, folder === null ? '—' : `1`),
-        h('span', { className: 'wd-tree-hint' }, t('live2dHint')),
-        ),
-        open
-          ? h('div', { className: 'wd-tree-body' },
-              h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } },
-                h('label', { className: 'wd-btn sm' },
-                  uploading ? '…' : t('live2dUpload'),
-                  h('input', {
-                    type: 'file',
-                    webkitdirectory: '',
-                    directory: '',
-                    multiple: true,
-                    style: { display: 'none' },
-                    disabled: busy || uploading,
-                    onChange: (event) => { readDirectory(event.currentTarget); event.currentTarget.value = '' },
-                  }),
-                ),
-                folder === null ? null : h('button', {
-                  type: 'button',
-                  className: 'wd-btn sm',
-                  disabled: busy || uploading,
-                  onClick: () => void clearModel(),
-                }, t('mediaClear')),
-              ),
-              folder === null
-                ? h('div', { className: 'wd-empty' }, t('live2dEmpty'))
-                : h('div', { style: { marginTop: '6px' } },
-                    h('div', { className: 'wd-foot' }, `${folder}`),
-                    listing === null || listing === 'loading'
-                      ? h('div', { className: 'wd-empty' }, t('loading'))
-                      : listing.ok === true
-                        ? h('div', { style: { marginTop: '4px' } },
-                            listing.entryFile === null
-                              ? h('div', { className: 'wd-foot' }, t('live2dNoEntry'))
-                              : h('div', { className: 'wd-foot' }, `${t('live2dEntry')}: ${listing.entryFile}`),
-                            Array.isArray(listing.files) && listing.files.length > 0
-                              ? h('div', { className: 'wd-foot' }, `${t('live2dFiles')}: ${listing.files.length}`)
-                              : null,
-                          )
-                        : h('div', { className: 'wd-foot', style: { color: '#e5484d' } }, listing.error ?? 'failed'),
-              ),
-            )
-          : null,
       )
     }
 
@@ -897,24 +697,6 @@ window.__ModuleLoader__.load({
       const [externalError, setExternalError] = useState('')
       /** The kind the last parse used; the import sends the same kind back. */
       const [externalKind, setExternalKind] = useState('tavern-json')
-      /** Stage tab state: the picked card, boot status, the loop's walk flag. */
-      const [stagePicked, setStagePicked] = useState('')
-      const [stageStatus, setStageStatus] = useState('idle')
-      const [stageError, setStageError] = useState('')
-      const [stageWalking, setStageWalking] = useState(true)
-      /** Live2D display scale; the model's own unit size varies per folder. */
-      const [stageScale, setStageScale] = useState(0.1)
-      // Bumped when the pixi app is ready: the model effect watches this
-      // counter instead of the status state, so the boot's own status flips
-      // never re-run (and cancel) the model load.
-      const [stageBootCount, setStageBootCount] = useState(0)
-      // The model effect reads the status through a ref: listing it as a
-      // dependency would re-run the effect when the boot itself flips the
-      // status to loading-model, cancelling the in-flight model load.
-      const stageStatusRef = useRef('idle')
-      const stageCanvasRef = useRef(null)
-      const stageRef = useRef(null)
-
       const load = useCallback(async () => {
         setStatus('loading')
         setError('')
@@ -960,11 +742,6 @@ window.__ModuleLoader__.load({
         if (marketList === null) void loadMarket()
       }, [marketList, loadMarket])
 
-      // Opening the stage refreshes the card list so a model just uploaded in
-      // the editor (or another tab) is visible without reloading the browser.
-      useEffect(() => {
-        if (tab === 'stage') void load()
-      }, [tab, load])
 
       /** Parse one external source through the host and keep the draft. */
       const parseExternal = useCallback(async (kind, payload) => {
@@ -984,193 +761,6 @@ window.__ModuleLoader__.load({
           setExternalError(String(failure?.message ?? failure))
         }
       }, [])
-
-      // ── stage effects ───────────────────────────────────────────────────
-      // The stage's hooks live here, above the loading/failed early returns:
-      // a hook that appears after them changes the hook count between renders
-      // (React #310). The stageTab body below only reads these. `personas` is
-      // derived further down, so the stage reads the list straight from `data`.
-      // useMemo keeps the array identity stable across renders: the model
-      // effect lists it as a dependency, and a fresh array every render would
-      // re-run the effect (and cancel the in-flight model load) on every
-      // unrelated state change.
-      const stageCards = useMemo(
-        () => (Array.isArray(data?.personas) ? data.personas : [])
-          .filter((persona) => persona.media?.live2d !== null && persona.media?.live2d !== undefined),
-        [data],
-      )
-
-      // Default the stage to the first card that carries a model, and drop a
-      // pick whose card no longer carries one.
-      useEffect(() => {
-        if (stageCards.length === 0) {
-          if (stagePicked !== '') setStagePicked('')
-          return
-        }
-        if (!stageCards.some((card) => card.id === stagePicked)) setStagePicked(stageCards[0].id)
-      }, [stageCards, stagePicked])
-
-      useEffect(() => {
-        if (tab !== 'stage') return undefined
-        let cancelled = false
-        const loadScript = (src) => new Promise((resolve, reject) => {
-          const existing = document.querySelector(`script[src="${src}"]`)
-          if (existing !== null) { resolve(); return }
-          const script = document.createElement('script')
-          script.src = src
-          script.onload = () => resolve()
-          script.onerror = () => reject(new Error(`failed to load ${src}`))
-          document.head.appendChild(script)
-        })
-        const boot = async () => {
-          stageStatusRef.current = 'loading'
-          setStageStatus('loading')
-          setStageError('')
-          try {
-            // Load order matters: the Cubism cores first (the display plugin
-            // reads window.Live2D and window.Live2DCubismCore at load time),
-            // then pixi, then the display plugin itself. The display bundle
-            // reads process.env.NODE_ENV, which the browser does not have, so
-            // a one-field shim stands in for it.
-            if (typeof window.process === 'undefined') window.process = { env: { NODE_ENV: 'production' } }
-            await loadScript('/agent-switch/stage/live2dcubismcore.min.js')
-            await loadScript('/agent-switch/stage/live2d.min.js')
-            await loadScript('/agent-switch/stage/pixi.min.js')
-            await loadScript('/agent-switch/stage/pixi-live2d-display.min.js')
-            if (cancelled) return
-            const PIXI = window.PIXI
-            const live2d = PIXI.live2d ?? window.PIXI?.live2d
-            if (live2d === undefined || typeof live2d.Live2DModel === 'undefined') {
-              throw new Error('pixi-live2d-display did not register')
-            }
-            const canvas = stageCanvasRef.current
-            if (canvas === null) return
-            // pixi 8 builds the renderer asynchronously: construct, then init.
-            const app = new PIXI.Application()
-            await app.init({ view: canvas, width: 640, height: 400, backgroundAlpha: 0, antialias: true })
-            stageRef.current = { app, PIXI, live2d, model: null, motions: [] }
-            stageStatusRef.current = 'ready'
-            setStageStatus('ready')
-            setStageBootCount((count) => count + 1)
-          } catch (failure) {
-            if (!cancelled) {
-              setStageError(String(failure?.message ?? failure))
-              setStageStatus('failed')
-            }
-          }
-        }
-        void boot()
-        return () => { cancelled = true }
-      }, [tab])
-
-      // Load the picked card's model and start the loop.
-      useEffect(() => {
-        if (stageStatusRef.current !== 'ready' || stageRef.current === null) return
-        const stage = stageRef.current
-        const card = stageCards.find((persona) => persona.id === stagePicked)
-        if (card === undefined || card.media?.live2d === null || card.media?.live2d === undefined) return
-        let cancelled = false
-        const boot = async () => {
-          // The foot reads stageStatusRef, so the boot does not flip the
-          // status state here (that would re-run effects watching it).
-          try {
-            const listing = await fetch(API, {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'list-live2d', id: card.id }),
-            }).then((response) => response.json())
-            if (cancelled) return
-            if (listing.ok !== true || listing.model === null) {
-              setStageError(t('stageNoModel'))
-              setStageStatus('ready')
-              return
-            }
-            const entry = listing.entryFile
-            // The media route resolves a directory slot as
-            // /media/<card>/live2d/<path-inside-the-folder>: the route joins
-            // the card's stored folder name itself, so the URL carries only
-            // the path inside it.
-            const url = `/agent-switch/media/${card.id}/live2d/${entry}`
-            const model = await stage.live2d.Live2DModel.from(url)
-            if (cancelled) return
-            if (stage.model !== null) stage.app.stage.removeChild(stage.model)
-            // pixi 8 calls a container's onRender callback with no argument,
-            // while the vendored pixi-live2d-display (1.4.0, built for pixi 6)
-            // expects the renderer there and stores it via setRenderer(). With
-            // no argument its isWebGLRenderer() throws on the first frame.
-            // Seed the renderer so the model never asks for it: _onRenderCallback
-            // reads `this.renderer || this.setRenderer(t)`, and a seeded renderer
-            // with a live `gl` passes its isWebGLRenderer() check.
-            model.renderer = stage.app.renderer
-            stage.model = model
-            model.anchor.set(0.5, 0.5)
-            model.scale.set(0.1)
-            model.x = 320
-            model.y = 220
-            stage.app.stage.addChild(model)
-            stage.motions = []
-            // Motion groups live under FileReferences.Motions (a map of
-            // group name → file list), not under the parameter Groups table.
-            const motions = listing.model?.FileReferences?.Motions
-            if (motions !== null && typeof motions === 'object') {
-              for (const name of Object.keys(motions)) stage.motions.push(name)
-            }
-            stageStatusRef.current = 'model'
-            setStageStatus('model')
-            setStageBootCount((count) => count + 1)
-          } catch (failure) {
-            if (!cancelled) {
-              setStageError(String(failure?.message ?? failure))
-              setStageStatus('ready')
-            }
-          }
-        }
-        void boot()
-        return () => { cancelled = true }
-      }, [stagePicked, stageCards, stageBootCount])
-
-      // Display scale is a view preference, not a model property: apply it
-      // whenever the slider moves, without reloading the model.
-      useEffect(() => {
-        const stage = stageRef.current
-        if (stage === null || stage.model === null || stage.model === undefined) return
-        stage.model.scale.set(stageScale)
-      }, [stageScale, stageBootCount])
-
-      // The loop: walk or pin, and play a random motion when the model has one.
-      useEffect(() => {
-        if (stageStatusRef.current !== 'model' || stageRef.current === null) return undefined
-        const stage = stageRef.current
-        const model = stage.model
-        if (model === null) return undefined
-        let raf = 0
-        let direction = 1
-        let nextMotion = 0
-        let lastTime = 0
-        const tick = (time) => {
-          const dt = lastTime === 0 ? 16 : Math.min(time - lastTime, 100)
-          lastTime = time
-          // Live2D models rebuild their drawables and advance motions inside
-          // update(); without it the model stays an empty container.
-          try { model.update(dt / 1000) } catch { /* a rig without motions is fine */ }
-          if (stageWalking) {
-            model.x += direction * 0.6
-            if (model.x > 560) direction = -1
-            if (model.x < 80) direction = 1
-          }
-          if (stage.motions.length > 0 && time > nextMotion) {
-            const name = stage.motions[Math.floor(Math.random() * stage.motions.length)]
-            nextMotion = time + 4000 + Math.random() * 4000
-            try { model.motion(name) } catch { /* a motion the rig lacks is fine */ }
-          }
-          // pixi 8's canvas renderer does not render on its own ticker:
-          // draw the stage every frame.
-          stage.app.renderer.render(stage.app.stage)
-          raf = requestAnimationFrame(tick)
-        }
-        raf = requestAnimationFrame(tick)
-        return () => cancelAnimationFrame(raf)
-      }, [stageWalking, stageBootCount])
 
       useEffect(() => {
         let live = true
@@ -2199,63 +1789,6 @@ window.__ModuleLoader__.load({
         marketOpen ? h('div', { className: 'wd-collapse-body' }, ...marketTab) : null,
       )
 
-      // ── stage tab ────────────────────────────────────────────────────────
-      // The Live2D stage: a pixi canvas that loads the model folder a card
-      // carries, walks it or pins it in place, and loops a few of its motions
-      // at random. The scripts come from the plugin's own /stage route (the
-      // page's CSP is script-src 'self'), so nothing reaches a CDN.
-      const stageTab = (() => {
-        return h('section', { key: 'stage', className: 'wd-card' },
-          h('div', { className: 'wd-card-head' },
-            h('div', null,
-              h('div', { className: 'wd-card-title' }, t('stageTitle')),
-              h('div', { className: 'wd-card-hint' }, t('stageHint')),
-            ),
-          ),
-          stageCards.length === 0
-            ? h('div', { className: 'wd-empty' }, t('stageNoCards'))
-            : h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' } },
-                h('select', {
-                  className: 'wd-select',
-                  value: stagePicked,
-                  onChange: (event) => setStagePicked(event.currentTarget.value),
-                },
-                stageCards.map((persona) => h('option', { key: persona.id, value: persona.id }, persona.name || persona.id)),
-                ),
-                h('label', { className: 'wd-check' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: stageWalking === true,
-                    onChange: (event) => setStageWalking(event.currentTarget.checked),
-                  }),
-                  t('stageWalk'),
-                ),
-                h('label', { className: 'wd-scale' },
-                  t('stageScale'),
-                  h('input', {
-                    type: 'range',
-                    min: '0.03',
-                    max: '0.5',
-                    step: '0.01',
-                    value: String(stageScale),
-                    onChange: (event) => setStageScale(Number(event.currentTarget.value)),
-                  }),
-                  h('span', { className: 'wd-tag' }, `${Math.round(stageScale * 100)}%`),
-                ),
-              ),
-          h('canvas', {
-            ref: stageCanvasRef,
-            style: { width: '100%', maxWidth: '640px', height: '400px', background: 'var(--dsw-alias-bg-layer-1, rgba(128,128,128,.08))', borderRadius: '10px', touchAction: 'pan-y' },
-          }),
-          h('div', { className: 'wd-foot' },
-            stageStatusRef.current === 'loading' ? t('stageLoadingScripts')
-              : stageStatusRef.current === 'loading-model' ? t('stageLoadingModel')
-              : stageStatusRef.current === 'failed' ? stageError
-              : stageStatusRef.current === 'model' ? (stageRef.current?.motions?.length ?? 0) > 0 ? t('stageRunning') : t('stageRunningNoMotion')
-              : stageError || '—'),
-        )
-      })()
-
       // The list's first group starts open so the tree is not a wall of arrows.
       if (templateList.length > 0 && personaOpen[templateList[0].id] === undefined) {
         setPersonaOpen({ ...personaOpen, [templateList[0].id]: true })
@@ -2327,27 +1860,6 @@ window.__ModuleLoader__.load({
               },
             })),
           ),
-
-          // Live2D is an optional fold-out: a model folder the card carries,
-          // uploaded as a directory, listed back with its entry file and the
-          // motion/expression groups it declares.
-          h(Live2dSlot, {
-            personaId: personaDraft.id,
-            persona: personaDraft,
-            t,
-            busy,
-            setNote,
-            onUploaded: (folder, snapshot) => {
-              // Upload/clear returns the host's fresh snapshot; keeping the page
-              // data in step is what lets the stage tab see the new model
-              // without a full browser reload.
-              if (snapshot !== undefined && snapshot !== null && snapshot.ok === true) setData(snapshot)
-              const draft = personaDraftRef.current ?? personaDraft
-              const next = { ...draft, media: { ...(draft.media ?? {}), live2d: folder } }
-              personaDraftRef.current = next
-              setPersonaDraft(next)
-            },
-          }),
 
           ...['L1', 'L2', 'L3'].map((id) => {
             const specs = template.sections.filter((spec) => (spec.layer ?? 'L1') === id)
@@ -2587,26 +2099,12 @@ window.__ModuleLoader__.load({
             'aria-selected': tab === 'persona' ? 'true' : 'false',
             onClick: () => setTab('persona'),
           }, t('tabPersona')),
-          // The Live2D stage tab: shown once the stage draws (the pixi 8
-          // renderer-seed fix landed); the code below stays behind the flag so
-          // the stage can be hidden again with one edit.
-          STAGE_ENABLED
-            ? h('button', {
-              type: 'button',
-              role: 'tab',
-              className: 'wd-tab',
-              'aria-selected': tab === 'stage' ? 'true' : 'false',
-              onClick: () => setTab('stage'),
-            }, t('tabStage'))
-            : null,
         ),
         tab === 'workspace'
           ? workspaceTab
           : tab === 'presets'
             ? [...presetTab, editor ?? null]
-            : tab === 'stage'
-              ? stageTab
-              : [...personaTab, marketBlock, personaEditor],
+            : [...personaTab, marketBlock, personaEditor],
       )
     }
 
