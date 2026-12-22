@@ -1,3 +1,11 @@
+## 1.3.0 — 2026-12-22
+
+- **默认在线源**：人设卡页「模板市场」组新增「在线源」分区——默认指向 `dsh-character-cards`（GitHub 上的 CC0 原创卡库，33 张：技术专家系列 + 猫娘系列），打开即可浏览、按名字/标签/简介搜索、一键导入成人设卡。
+  - 宿主侧拉取（页面无 CORS、无 token）：jsdelivr 两个镜像 + raw.githubusercontent 依次回退，索引缓存 10 分钟。
+  - 导入走原有解析 → 预览 → 确认链路（`fetch-source-card` 返回映射草稿与原文，确认复用 `import-external`）。
+  - 源由他人维护，本插件只读不托管、不审核——行为边界不变。
+- **修外部源 PNG 导入**：此前从文件选择器导入 PNG 角色卡后点「导入成人设卡」会发空 payload（`externalText` 只在粘贴时赋值）；现在统一走 `externalPayload`，记录解析时真正用的原文。
+
 ## 1.2.1 — 2026-12-22
 
 - **砍 Live2D 舞台与模型槽**：舞台页签、舞台代码（pixi/live2d 加载与渲染循环）、卡编辑器的 Live2D 折叠项、`/stage` 路由与 `vendor/` 四件套全部移除，不再随包发布；模型槽从 `MEDIA_SLOTS` 去掉，`save-live2d` / `clear-live2d` / `list-live2d` 三个 action 删除。Live2D 群像剧回到远期路线（代码在 git 历史里，`docs/ROADMAP-live2d.md` 保留）。
