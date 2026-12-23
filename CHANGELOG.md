@@ -1,3 +1,10 @@
+## 1.4.1 — 2026-12-23
+
+- **首页简介重写，重点推荐两个省 token 的机制**：
+  - **人设卡分段可选注入**：12 段（L1 身份 / L2 丰满 / L3 专精）每段一个开关，只注入打开的段；常驻硬顶 1500 字、全卡 3000 字，界面直接显示「≈N token/轮」。长背景默认关着——它值钱，每轮都付不划算。
+  - **外挂设定提示词 · 关键词自动召回**（Lorebook）：条目带触发词与设定正文，对话出现任一词就注入；`constant` 常驻条目每轮注入；每条带实测命中率（hits），哪条值回它的 token 一眼可见。注入在 persona（order 6）/ 整理（order 7）之后、运行时上下文之前。
+- **文案与卖点同步**：`locale/zh.json`、`locale/en.json` 的 `meta.description`，`client.js` 中英 `intro`，README 头部简介与「方便功能一览」，`docs/DETAIL.md` / `docs/DETAIL.zh.md` 同步更新。主题一句话：**分段可选注入 + 关键词自动召回，省 token 的同时不影响使用。**
+
 ## 1.4.0 — 2026-12-23
 
 - **删掉本地模板市场**：`market/*.json` 只读模板目录、列表、预览、导入（宿主 `MARKET_DIR`/`listMarket`/`cleanMarketEntry`/`list-market`/`import-market`，前端 `marketList`/`marketPreview`/`marketBanner`/`marketPreviewPane`/「模板市场」分区与相关文案）全部移除；`market/` 目录不再随包发布。早期从市场导入的卡保留 `market` 来源标记，仅作展示。

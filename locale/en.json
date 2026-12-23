@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Agent Switch",
-    "description": "Per-workspace opening defaults: model, agent preset, permission, persona cards, online sources and import. Only affects sessions that have not spoken yet.",
+    "description": "Per-workspace opening defaults: model, agent preset, permission, persona cards, online sources and import. Persona cards inject only the sections you switch on; external settings (Lorebook) are recalled by keyword and injected only on a hit. Saves tokens without changing how you use it. Only affects sessions that have not spoken yet.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: '智能体切换',
       title: '智能体切换',
-      intro: '为每个工作区设置默认模型、Agent 预设与权限。工作区内新建的会话在首次回复前应用这些设置。',
+      intro: '为每个工作区设置默认模型、Agent 预设与权限。人设卡分段可选注入，外挂设定按关键词自动召回——省 token，不影响使用。',
       tabWorkspace: '工作区',
       tabPresets: '预设管理',
       tabPersona: '人设卡',
@@ -212,7 +212,7 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'Workspace defaults',
       title: 'Workspace defaults',
-      intro: 'Default model, agent preset and permission per workspace. New sessions apply them before the first reply.',
+      intro: 'Default model, agent preset and permission per workspace. Persona cards inject section by section, external settings are recalled by keyword — fewer tokens, same behaviour.',
       tabWorkspace: 'Workspaces',
       tabPresets: 'Presets',
       tabPersona: 'Persona',
