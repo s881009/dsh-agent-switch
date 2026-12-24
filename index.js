@@ -23,7 +23,7 @@ import { copyFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFi
 import { appendFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 
 /** Cordis plugin name. */
 export const name = 'agent-switch'
@@ -41,7 +41,7 @@ export const inject = ['skills', 'systemPrompt']
 let personas = {}
 
 const DEFAULT_PREFIX = '/agent-switch'
-const STATE_VERSION = 3
+const STATE_VERSION = 4
 /** The presets DSH ships; the editing surface treats them as product-owned. */
 const OFFICIAL_PRESET_IDS = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
 const BODY_LIMIT = 256 * 1024
@@ -325,20 +325,20 @@ const PERSONA_LAYERS = {
  */
 const PERSONA_SECTIONS = [
   // L1 身份 — who the character is.
-  { key: 'brief', label: '一句话', limit: 120, on: true, layer: 'L1' },
-  { key: 'identity', label: '身份与外形', limit: 800, on: false, layer: 'L1' },
-  { key: 'role', label: '角色与资历', limit: 300, on: false, layer: 'L1' },
+  { key: 'brief', label: '一句话', limit: 32000, on: true, layer: 'L1' },
+  { key: 'identity', label: '身份与外形', limit: 32000, on: false, layer: 'L1' },
+  { key: 'role', label: '角色与资历', limit: 32000, on: false, layer: 'L1' },
   // L2 丰满 — what makes it a person.
-  { key: 'tone', label: '口吻补充', limit: 80, on: false, layer: 'L2' },
-  { key: 'persona', label: '性格与关系', limit: 500, on: false, layer: 'L2' },
-  { key: 'speech', label: '说话方式（可含示例对话）', limit: 500, on: false, layer: 'L2' },
-  { key: 'voice', label: '表达风格', limit: 300, on: false, layer: 'L2' },
-  { key: 'lore', label: '背景故事', limit: 1500, on: false, layer: 'L2' },
-  { key: 'scene', label: '开场处境', limit: 200, on: false, layer: 'L2' },
+  { key: 'tone', label: '口吻补充', limit: 32000, on: false, layer: 'L2' },
+  { key: 'persona', label: '性格与关系', limit: 32000, on: false, layer: 'L2' },
+  { key: 'speech', label: '说话方式（可含示例对话）', limit: 32000, on: false, layer: 'L2' },
+  { key: 'voice', label: '表达风格', limit: 32000, on: false, layer: 'L2' },
+  { key: 'lore', label: '背景故事', limit: 32000, on: false, layer: 'L2' },
+  { key: 'scene', label: '开场处境', limit: 32000, on: false, layer: 'L2' },
   // L3 专精 — what makes it useful at work.
-  { key: 'knowledge', label: '知道什么 / 不擅长什么', limit: 300, on: false, layer: 'L3' },
-  { key: 'guardrail', label: '不确定与核实', limit: 150, on: false, layer: 'L3' },
-  { key: 'bounds', label: '边界', limit: 200, on: false, layer: 'L3' },
+  { key: 'knowledge', label: '知道什么 / 不擅长什么', limit: 32000, on: false, layer: 'L3' },
+  { key: 'guardrail', label: '不确定与核实', limit: 32000, on: false, layer: 'L3' },
+  { key: 'bounds', label: '边界', limit: 32000, on: false, layer: 'L3' },
 ]
 
 const SPEC_BY_KEY = new Map(PERSONA_SECTIONS.map((spec) => [spec.key, spec]))
@@ -628,13 +628,6 @@ function extraSectionsOf(incoming, knownSpecs) {
 }
 
 
-/** Absolute ceiling for one card: above this it is refused, not merely warned. */
-const PERSONA_HARD_LIMIT = 3000
-/** Ceiling for the sections that are actually on: only those are sent every turn. */
-const PERSONA_ALWAYS_LIMIT = 1500
-/** Soft guide for one card's total length: above this the page says so. */
-const PERSONA_GUIDE_LIMIT = 2400
-
 /** Resolve a template by id, falling back to 极简. */
 function templateOf(id) {
   return PERSONA_TEMPLATES[id] ?? PERSONA_TEMPLATES.minimal
@@ -881,7 +874,9 @@ function mediaFileOf(personaId, slot) {
  * @param {string} dataUrl - the image as a data URL.
  * @returns {Promise<{ status?: number, error?: string, file?: string }>} the outcome.
  */
-const MEDIA_MAX_BYTES = 2 * 1024 * 1024
+const MEDIA_MAX_BYTES = 4 * 1024 * 1024
+/** Base64 of a 4 MB image plus JSON framing; media POSTs need their own ceiling. */
+const MEDIA_BODY_LIMIT = 8 * 1024 * 1024
 
 async function storeMedia(personaId, slot, dataUrl) {
   const extension = dataUrlType(dataUrl)
@@ -1015,9 +1010,23 @@ function cleanPersona(raw) {
   for (const spec of [...PERSONA_SECTIONS, ...extraSectionsOf(stored, PERSONA_SECTIONS)]) {
     const section = stored[spec.key]
     if (section === null || typeof section !== 'object') continue
-    const body = text(section.text).slice(0, 4000)
+    const body = text(section.text)
     if (body === '') continue
-    sections[spec.key] = { on: section.on === true, text: body }
+    const mode = sectionMode(section)
+    sections[spec.key] = {
+      on: mode === 'always',
+      mode,
+      text: body,
+      // Recall keys only matter in lorebook mode; an empty list falls back to
+      // the automatic mapping when the section is rendered.
+      keys: mode === 'lorebook'
+        ? [...new Set((Array.isArray(section.keys) ? section.keys : [])
+          .map((item) => text(item).trim().slice(0, 24))
+          .filter((item) => item !== ''))].slice(0, 16)
+        : [],
+      // Measured trigger count for a recall section; kept across restarts.
+      hits: Math.max(0, Math.floor(Number(section.hits)) || 0),
+    }
   }
   const roleMd = text(raw.roleMd)
   return {
@@ -1067,6 +1076,17 @@ const EXTRA_SECTION_LABELS = {
   examples: '示例对话',
   background: '背景',
   extra: '未归类',
+  // 装备栏（人物属性布局）新增的段落
+  action: '行动逻辑',
+  handL: '左手常规道具',
+  handR: '右手常规道具',
+  carry: '随身道具',
+  trait1: '自定义特性 1',
+  trait2: '自定义特性 2',
+  trait3: '自定义特性 3',
+  trait4: '自定义特性 4',
+  trait5: '自定义特性 5',
+  trait6: '自定义特性 6',
 }
 
 /** The label a section gets in the injected text. */
@@ -1078,23 +1098,186 @@ function specLabel(template, key) {
 
 
 /**
- * Render the persona block a session sees. Only enabled, non-empty sections
- * are included, so the default card costs one short line.
+ * The injection mode of a section: `always` ships every turn, `lorebook`
+ * injects only when one of its recall keys appears in the conversation.
+ * Old cards carry only `on`; that maps to the mode it meant.
+ * @param {unknown} section - the stored section.
+ * @returns {'always' | 'lorebook'} the mode.
+ */
+function sectionMode(section) {
+  if (section === null || typeof section !== 'object') return 'always'
+  if (section.mode === 'lorebook') return 'lorebook'
+  if (section.mode === 'always') return 'always'
+  return section.on === true ? 'always' : 'lorebook'
+}
+
+/** Common words that never make a useful recall key. */
+const RECALL_STOPWORDS = new Set([
+  '自己', '我们', '你们', '他们', '它们', '什么', '这个', '那个', '这样', '那样',
+  '没有', '不是', '就是', '但是', '因为', '所以', '如果', '可以', '一个', '一下',
+  '时候', '知道', '觉得', '已经', '还是', '只是', '这么', '那么', '怎么', '为了',
+  '起来', '出来', '上面', '下面', '里面', '外面', '现在', '以前', '以后', '开始',
+  '最后', '一样', '直接', '应该', '可能', '需要', '想要', '只有', '不会', '不能',
+  '不要', '不用', '然后', '不过', '出现', '进行', '使用', '通过', '成为', '有点',
+  '一些', '真的', '其实', '为什么', '怎么样', '怎么样', '这样子',
+])
+
+/**
+ * Map a section's text to recall keys: the words a conversation is likely to
+ * use when it needs this section. The section label supplies the topic words,
+ * the body supplies its frequent terms — CJK bigrams, persona-style `键=值`
+ * labels, latin words. Deterministic, no model, top three; the page lets the
+ * user edit the result.
+ * @param {string} body - the section text.
+ * @param {string} label - the section label.
+ * @returns {string[]} up to three recall keys.
+ */
+function autoRecallKeys(body, label = '') {
+  const source = text(body)
+  const scores = new Map()
+  const bump = (term, weight) => {
+    const key = term.trim()
+    if (key.length < 2 || key.length > 8) return
+    if (RECALL_STOPWORDS.has(key)) return
+    scores.set(key, (scores.get(key) ?? 0) + weight)
+  }
+  // The label names the topic: 「说话方式（可含示例对话）」 → 说话方式.
+  // Parentheticals are editor hints, not topics — drop them before scanning,
+  // or 可含/对话 crowd out the body's real terms.
+  const labelTopic = text(label).replace(/[（(][^）)]*[)）]/g, ' ')
+  for (const match of labelTopic.matchAll(/[一-鿿A-Za-z0-9]{2,8}/g)) {
+    const chunk = match[0]
+    if (chunk.length <= 4) bump(chunk, 5)
+    else {
+      bump(chunk.slice(0, 2), 4)
+      bump(chunk.slice(-2), 4)
+      for (let i = 0; i + 2 <= chunk.length; i += 1) bump(chunk.slice(i, i + 2), 1)
+    }
+  }
+  // Persona-style behaviour labels: lines like 在行=… / 争宠=…
+  for (const match of source.matchAll(/^[ \t]*([一-鿿]{2,6})=/gm)) bump(match[1], 3)
+  // Frequent CJK bigrams.
+  for (const run of source.matchAll(/[一-鿿]{2,}/g)) {
+    const runText = run[0]
+    for (let i = 0; i + 2 <= runText.length; i += 1) bump(runText.slice(i, i + 2), 1)
+  }
+  // Latin words that look like terms, not prose.
+  for (const match of source.matchAll(/[A-Za-z][A-Za-z0-9_]{2,7}/g)) bump(match[0], 1)
+  let ranked = [...scores.entries()].filter(([, score]) => score >= 2)
+  if (ranked.length < 3) ranked = [...scores.entries()]
+  ranked.sort((a, b) => b[1] - a[1] || a[0].length - b[0].length || a[0].localeCompare(b[0]))
+  const picked = []
+  for (const [term] of ranked) {
+    if (picked.length >= 3) break
+    if (picked.some((chosen) => chosen.includes(term) || term.includes(chosen))) continue
+    picked.push(term)
+  }
+  return picked
+}
+
+/**
+ * The card's recall sections: the ones that wait for a key hit instead of
+ * shipping every turn.
  * @param {object | undefined} persona - the card.
- * @returns {string} the prompt text, or '' when nothing is enabled.
+ * @returns {{ key: string, label: string, keys: string[], text: string }[]} the sections.
+ */
+function personaLoreSections(persona) {
+  if (persona === undefined) return []
+  const template = templateOf(persona.template)
+  const out = []
+  for (const [key, section] of Object.entries(persona.sections ?? {})) {
+    if (section === undefined || sectionMode(section) !== 'lorebook') continue
+    const body = text(section.text)
+    if (body === '') continue
+    const keys = Array.isArray(section.keys) ? section.keys.map(text).filter((item) => item !== '') : []
+    out.push({ key, label: specLabel(template, key), keys, text: body })
+  }
+  return out
+}
+
+/**
+ * Whether the card would inject anything at all, in either mode.
+ * @param {object | undefined} persona - the card.
+ * @returns {boolean} whether any section has text.
+ */
+function personaHasContent(persona) {
+  if (persona === undefined) return false
+  return Object.values(persona.sections ?? {}).some((section) => section !== undefined && text(section.text) !== '')
+}
+
+/**
+ * Render the persona block a session sees. Only the sections set to 常驻
+ * (always) are included — recall sections wait for a key hit in
+ * `injectLorebook`, and never reach the static AGENTS.md copy.
+ * @param {object | undefined} persona - the card.
+ * @returns {string} the prompt text, or '' when nothing is always-on.
  */
 function personaText(persona) {
   if (persona === undefined) return ''
   const lines = []
   const template = templateOf(persona.template)
   for (const [key, section] of Object.entries(persona.sections ?? {})) {
-    if (section === undefined || section.on !== true) continue
+    if (section === undefined || sectionMode(section) !== 'always') continue
     const body = text(section.text)
     if (body === '') continue
     if (key === 'brief') lines.push(`角色：${persona.name}。${body}`)
     else lines.push(`${specLabel(template, key)}：${body}`)
   }
   return lines.join('\n')
+}
+
+/** Markers framing the managed persona block in a workspace AGENTS.md. */
+const AGENTS_MD_START = '<!-- agent-switch:persona:start -->'
+const AGENTS_MD_END = '<!-- agent-switch:persona:end -->'
+const MANAGED_BLOCK_RE = new RegExp(
+  `\\n?${escapeRegExp(AGENTS_MD_START)}[\\s\\S]*?${escapeRegExp(AGENTS_MD_END)}\\n?`,
+)
+
+/** @param {string} value @returns {string} the text with regex metacharacters escaped. */
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Write or remove the managed persona block in a workspace's AGENTS.md.
+ *
+ * The block is framed by HTML comments, so the rest of the file is never
+ * touched: binding a card appends the block, unbinding strips it, and a card
+ * edit rewrites just the block. A file the feature filled completely is taken
+ * back down when its block goes, so unbinding leaves no trace.
+ *
+ * @param {string} directory - the workspace directory.
+ * @param {object | undefined} persona - the bound card; undefined removes the block.
+ * @returns {Promise<boolean>} whether the file changed.
+ */
+async function syncAgentsMd(directory, persona) {
+  if (isAbsolute(directory) === false) return false
+  const file = join(directory, 'AGENTS.md')
+  let source = null
+  try {
+    source = await readFile(file, 'utf8')
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+  }
+  const stripped = source === null ? '' : source.replace(MANAGED_BLOCK_RE, '')
+  const body = persona === undefined ? '' : personaText(persona)
+  const block = body === ''
+    ? ''
+    : `${AGENTS_MD_START}\n## 人设（agent-switch 托管；改卡在插件里改，这里会跟着同步）\n\n${body}\n${AGENTS_MD_END}\n`
+  if (source === null && block === '') return false
+  let next
+  if (block === '') next = stripped
+  else if (stripped.trim() === '') next = block
+  else next = `${stripped.replace(/\s+$/, '')}\n\n${block}`
+  if (source !== null && next === source) return false
+  if (block === '' && stripped.trim() === '') {
+    // The file only held our block: remove it instead of leaving a blank.
+    await rm(file, { force: true })
+    return true
+  }
+  await mkdir(directory, { recursive: true })
+  await writeFile(file, next, 'utf8')
+  return true
 }
 
 /** One stored custom preset, recovered defensively. */
@@ -1135,7 +1318,12 @@ function cleanState(raw) {
     // Workspace tidy is a per-workspace switch: on injects the workspace-tidy
     // skill into the new sessions' system prompt.
     const tidy = entry.tidy === true
-    if (model === null && agentPreset === '' && permissionPreset === '' && persona === '' && !autoBind && !tidy) continue
+    // The AGENTS.md persona copy is a per-workspace switch, on unless turned
+    // off: the bound card is written into the workspace's AGENTS.md as a
+    // managed block, so the persona also reaches faces that never run the
+    // plugin's pre-step.
+    const agentsMd = entry.agentsMd !== false
+    if (model === null && agentPreset === '' && permissionPreset === '' && persona === '' && !autoBind && !tidy && agentsMd) continue
     workspaces[key] = {
       model,
       agentPreset: agentPreset === '' ? null : agentPreset,
@@ -1143,6 +1331,7 @@ function cleanState(raw) {
       persona: persona === '' ? null : persona,
       autoBind,
       tidy,
+      agentsMd,
     }
   }
   const presets = {}
@@ -1329,10 +1518,20 @@ export function apply(ctx, config = {}) {
   /** @returns {Array<{ path: string, title: string }>} the registered Workspaces. */
   function workspaceRows() {
     // The registry stores the canonical directory; `list()` is synchronous.
+    // Newer cores keep the directory on the workspace's default environment
+    // (`environments.mainDirectory`), not on the entity itself.
     const registry = ctx.get('workspaceRegistry')
     if (registry === undefined) return []
     try {
-      return registry.list().map((workspace) => ({ path: String(workspace.path), title: String(workspace.title) }))
+      return registry.list().map((workspace) => {
+        let directory = ''
+        try {
+          directory = String(registry.environments.mainDirectory(workspace.defaultEnvironmentId))
+        } catch {
+          directory = String(workspace.path ?? '')
+        }
+        return { path: directory, title: String(workspace.title) }
+      })
     } catch (error) {
       ctx.logger?.warn?.(`[agent-switch] workspace list failed: ${error?.message ?? error}`)
       return []
@@ -1592,6 +1791,7 @@ export function apply(ctx, config = {}) {
         persona: entry?.persona ?? null,
         autoBind: entry?.autoBind === true,
         tidy: entry?.tidy === true,
+        agentsMd: entry?.agentsMd !== false,
       }
     })
     // A stored directory that is no longer registered still shows, so its
@@ -1607,6 +1807,7 @@ export function apply(ctx, config = {}) {
         persona: entry.persona ?? null,
         autoBind: entry.autoBind === true,
         tidy: entry.tidy === true,
+        agentsMd: entry.agentsMd !== false,
       })
     }
     let deploymentDefault = null
@@ -1666,14 +1867,14 @@ export function apply(ctx, config = {}) {
     const entryFor = (path) => {
       const key = pathKey(path)
       if (key === '') return null
-      const entry = state.workspaces[key] ?? { model: null, agentPreset: null, permissionPreset: null, persona: null, autoBind: false, tidy: false }
+      const entry = state.workspaces[key] ?? { model: null, agentPreset: null, permissionPreset: null, persona: null, autoBind: false, tidy: false, agentsMd: true }
       return { key, entry }
     }
 
     /** Write back one entry, dropping it when nothing is configured. */
     const saveEntry = async (key, entry) => {
       const empty = entry.model === null && entry.agentPreset === null && entry.permissionPreset === null
-        && entry.persona === null && entry.autoBind !== true && entry.tidy !== true
+        && entry.persona === null && entry.autoBind !== true && entry.tidy !== true && entry.agentsMd !== false
       if (empty) delete state.workspaces[key]
       else state.workspaces = { ...state.workspaces, [key]: entry }
       await persist()
@@ -1702,7 +1903,8 @@ export function apply(ctx, config = {}) {
     if (action === 'set-workspace-preset' || action === 'set-workspace-permission'
       || action === 'set-workspace-persona'
       || action === 'set-workspace-autobind'
-      || action === 'set-workspace-tidy') {
+      || action === 'set-workspace-tidy'
+      || action === 'set-workspace-agentsmd') {
       const target = entryFor(body.path)
       if (target === null) return { status: 400, payload: { ok: false, error: 'missing workspace path' } }
       const value = text(body.preset ?? body.persona)
@@ -1710,9 +1912,33 @@ export function apply(ctx, config = {}) {
       else if (action === 'set-workspace-permission') target.entry.permissionPreset = value === '' ? null : value
       else if (action === 'set-workspace-autobind') target.entry.autoBind = body.value === true
       else if (action === 'set-workspace-tidy') target.entry.tidy = body.value === true
+      else if (action === 'set-workspace-agentsmd') target.entry.agentsMd = body.value !== false
       else target.entry.persona = idOf(value) === '' ? null : idOf(value)
       await saveEntry(target.key, target.entry)
+      // The AGENTS.md copy follows the card: binding writes the managed block,
+      // unbinding strips it, and turning the copy off cleans the block out too.
+      if (action === 'set-workspace-persona' || action === 'set-workspace-agentsmd') {
+        const personaId = target.entry.persona
+        const write = personaId !== null && target.entry.agentsMd !== false
+        try {
+          if (await syncAgentsMd(body.path, write === true ? state.personas[personaId] : undefined) === true) {
+            ctx.logger?.info?.(`[agent-switch] ${body.path} AGENTS.md persona block ${write === true ? 'written' : 'removed'}`)
+          }
+        } catch (error) {
+          ctx.logger?.warn?.(`[agent-switch] AGENTS.md sync failed for ${body.path}: ${error?.message ?? error}`)
+        }
+      }
       return { status: 200, payload: await snapshot() }
+    }
+
+    if (action === 'auto-keys') {
+      // Map recall keys for one section's text: the editor's 自动映射 button.
+      // Pure computation, no state change, so it needs no persist.
+      const bodyText = text(body.text).slice(0, 4000)
+      return {
+        status: 200,
+        payload: { ok: true, keys: bodyText === '' ? [] : autoRecallKeys(bodyText, text(body.label)) },
+      }
     }
 
     if (action === 'save-persona') {
@@ -1723,43 +1949,43 @@ export function apply(ctx, config = {}) {
       const template = templateOf(text(body.template))
       const incoming = body.sections !== null && typeof body.sections === 'object' ? body.sections : {}
       const sections = {}
-      const overs = []
       let total = 0
+      let alwaysTotal = 0
+      let recallTotal = 0
+      const autoMapped = []
       for (const spec of [...PERSONA_SECTIONS, ...extraSectionsOf(incoming, PERSONA_SECTIONS)]) {
         const section = incoming[spec.key]
-        const bodyText = text(section?.text).slice(0, 4000)
+        const bodyText = text(section?.text)
         if (bodyText === '') continue
-        if (bodyText.length > spec.limit) {
-          overs.push(`${spec.label} ${bodyText.length}/${spec.limit}`)
-        }
         total += bodyText.length
-        sections[spec.key] = { on: section?.on === true, text: bodyText }
-      }
-      // A card is re-sent every turn, so past a point it is a cost problem, not
-      // a style problem: warn between the guide and the ceiling, refuse above it.
-      const alwaysTotal = Object.values(sections)
-        .filter((section) => section.on === true)
-        .reduce((sum, section) => sum + section.text.length, 0)
-      if (alwaysTotal > PERSONA_ALWAYS_LIMIT) {
-        return {
-          status: 400,
-          payload: {
-            ok: false,
-            error: `打开的段合计 ${alwaysTotal} 字，超过常驻上限 ${PERSONA_ALWAYS_LIMIT}；关掉几段，或把它们留在背景里按需读`,
-          },
+        const mode = sectionMode(section)
+        if (mode === 'always') {
+          alwaysTotal += bodyText.length
+          sections[spec.key] = { on: true, mode, text: bodyText, keys: [], hits: 0 }
+          continue
         }
-      }
-      if (total > PERSONA_HARD_LIMIT) {
-        return {
-          status: 400,
-          payload: { ok: false, error: `persona text is ${total} characters; the ceiling is ${PERSONA_HARD_LIMIT}` },
+        recallTotal += bodyText.length
+        let keys = [...new Set((Array.isArray(section.keys) ? section.keys : [])
+          .map((item) => text(item).trim().slice(0, 24))
+          .filter((item) => item !== ''))].slice(0, 16)
+        // No keys yet (first save of an imported card): map them from the text
+        // so the section is reachable before the user ever opens the editor.
+        if (keys.length === 0) {
+          keys = autoRecallKeys(bodyText, spec.label)
+          if (keys.length > 0) autoMapped.push(`${spec.label}→${keys.join('、')}`)
+        }
+        // A re-save of an existing section keeps its measured hit count.
+        const previousHits = state.personas[id]?.sections?.[spec.key]?.hits ?? 0
+        sections[spec.key] = {
+          on: false,
+          mode,
+          text: bodyText,
+          keys,
+          hits: Math.max(0, Math.floor(Number(previousHits)) || 0),
         }
       }
       const notes = []
-      if (overs.length > 0) notes.push(`有段超出建议长度：${overs.join('、')}（照存，不截断）`)
-      if (total > PERSONA_GUIDE_LIMIT) {
-        notes.push(`共 ${total} 字，超过建议的 ${PERSONA_GUIDE_LIMIT} 字，每轮大约多花 ${Math.round(total / 2)} token；长背景建议按需读取`)
-      }
+      if (autoMapped.length > 0) notes.push(`已自动映射召回词：${autoMapped.join('；')}`)
       const over = notes.length === 0 ? undefined : notes.join('；')
       const persona = {
         id,
@@ -1775,6 +2001,18 @@ export function apply(ctx, config = {}) {
       }
       state.personas = { ...state.personas, [id]: persona }
       await persist()
+      // Every workspace bound to this card carries a copy in its AGENTS.md;
+      // rewrite those blocks so an edit reaches the file too.
+      for (const [key, entry] of Object.entries(state.workspaces)) {
+        if (entry.persona !== id || entry.agentsMd === false) continue
+        try {
+          if (await syncAgentsMd(key, persona) === true) {
+            ctx.logger?.info?.(`[agent-switch] ${key} AGENTS.md persona block refreshed`)
+          }
+        } catch (error) {
+          ctx.logger?.warn?.(`[agent-switch] AGENTS.md sync failed for ${key}: ${error?.message ?? error}`)
+        }
+      }
       const answer = await snapshot()
       return { status: 200, payload: over === undefined ? answer : { ...answer, warning: over } }
     }
@@ -1808,6 +2046,13 @@ export function apply(ctx, config = {}) {
         if (entry.persona === id) state.workspaces[key] = { ...entry, persona: null }
       }
       await persist()
+      // The managed block goes with the card, or the file would keep speaking
+      // in a voice that no longer exists.
+      for (const path of affected) {
+        try { await syncAgentsMd(path, undefined) } catch (error) {
+          ctx.logger?.warn?.(`[agent-switch] AGENTS.md cleanup failed for ${path}: ${error?.message ?? error}`)
+        }
+      }
       return { status: 200, payload: { ...(await snapshot()), affected } }
     }
 
@@ -2129,12 +2374,45 @@ export function apply(ctx, config = {}) {
       const providedId = text(body.id)
       const sourceId = providedId === '' ? null : providedId
       const personaId = (sourceId ?? idOf(draft.name)) || `ext-${Date.now().toString(36)}`
+      // Imported cards go through the same normalization as save-persona: every
+      // section gets a mode, and a lorebook section with no keys gets automatic
+      // recall keys, so a fresh import is reachable without opening the editor.
+      const incoming = draft.sections ?? {}
+      const sections = {}
+      const autoMapped = []
+      let alwaysTotal = 0
+      for (const spec of [...PERSONA_SECTIONS, ...extraSectionsOf(incoming, PERSONA_SECTIONS)]) {
+        const section = incoming[spec.key]
+        const bodyText = text(section?.text)
+        if (bodyText === '') continue
+        const mode = sectionMode(section)
+        if (mode === 'always') {
+          alwaysTotal += bodyText.length
+          sections[spec.key] = { on: true, mode, text: bodyText, keys: [], hits: 0 }
+          continue
+        }
+        let keys = [...new Set((Array.isArray(section.keys) ? section.keys : [])
+          .map((item) => text(item).trim().slice(0, 24))
+          .filter((item) => item !== ''))].slice(0, 16)
+        if (keys.length === 0) {
+          keys = autoRecallKeys(bodyText, spec.label)
+          if (keys.length > 0) autoMapped.push(`${spec.label}→${keys.join('、')}`)
+        }
+        sections[spec.key] = {
+          on: false,
+          mode,
+          text: bodyText,
+          keys,
+          // A re-import of the same source card keeps its measured hit count.
+          hits: Math.max(0, Math.floor(Number(state.personas[personaId]?.sections?.[spec.key]?.hits)) || 0),
+        }
+      }
       const persona = {
         id: personaId,
         name: draft.name,
         description: draft.description,
         template: draft.template,
-        sections: draft.sections,
+        sections,
         roleMd: null,
         media: {},
         source: { ...draft.source, importedAt: new Date().toISOString() },
@@ -2143,11 +2421,12 @@ export function apply(ctx, config = {}) {
       state.personas = { ...state.personas, [personaId]: persona }
       await persist()
       const answer = await snapshot()
+      const notes = []
+      if (replaced) notes.push(`已覆盖同名卡「${persona.name}」（来自 ${draft.source.kind}）`)
+      if (autoMapped.length > 0) notes.push(`已自动映射召回词：${autoMapped.join('；')}`)
       return {
         status: 200,
-        payload: replaced
-          ? { ...answer, warning: `已覆盖同名卡「${persona.name}」（来自 ${draft.source.kind}）` }
-          : answer,
+        payload: notes.length === 0 ? answer : { ...answer, warning: notes.join('；') },
       }
     }
 
@@ -2510,22 +2789,35 @@ function autoBindRules() {
   }
 
   /**
-   * Inject the lorebook entries that fire on this step.
+   * The card bound to the agent's workspace, or undefined.
+   * @param {object} agent - the session's agent.
+   * @returns {object | undefined} the persona.
+   */
+  function personaForAgent(agent) {
+    const directory = agent?.session?.header?.cwd
+    if (typeof directory !== 'string' || directory === '') return undefined
+    const entry = state.workspaces[pathKey(directory)]
+    if (entry === undefined || entry.persona === null || entry.persona === undefined) return undefined
+    return state.personas[entry.persona]
+  }
+
+  /**
+   * Inject the lorebook entries and the persona card's recall sections that
+   * fire on this step.
    *
-   * The conversation text is every message claimed so far; an enabled entry
-   * whose keys appear in it (or a `constant` entry) injects its content as a
-   * system-prompt section owned by this agent's context, disposed with the
-   * agent. Each firing counts toward the entry's `hits`, so the page can show
-   * which entries earn their tokens. Returns the decision untouched when no
-   * entry fires — the common case.
+   * The conversation text is every message claimed so far. Two sources fire:
+   * the global lorebook entries (keyword-triggered settings), and the bound
+   * card's sections set to 召回 — each injects when one of its keys appears
+   * in the text; a section with no keys falls back to the automatic mapping
+   * computed from its own text. Each firing counts toward the entry's (or
+   * section's) `hits`, so the page can show which parts earn their tokens.
+   * Returns the decision untouched when nothing fires — the common case.
    *
    * @param {object} agent - the session's agent.
    * @param {object} decision - the waterfall decision.
    * @returns {Promise<object|null>} the decision with lore sections, or null.
    */
   async function injectLorebook(agent, decision) {
-    const entries = Object.values(state.lorebook).filter((entry) => entry.enabled === true)
-    if (entries.length === 0) return null
     // Gather the conversation text: every message claimed for this step.
     let corpus = ''
     const messages = Array.isArray(decision.messages) ? decision.messages : []
@@ -2541,12 +2833,25 @@ function autoBindRules() {
     const lower = corpus.toLowerCase()
     let fired = 0
     const sections = []
-    for (const entry of entries) {
+    // (a) The global lorebook entries.
+    for (const entry of Object.values(state.lorebook)) {
+      if (entry.enabled !== true) continue
       const hit = entry.constant === true || entry.keys.some((key) => lower.includes(key.toLowerCase()))
       if (!hit) continue
       fired += 1
       entry.hits += 1
-      if (entry.content !== '') sections.push(entry)
+      if (entry.content !== '') sections.push({ id: `lore-${entry.id}`, text: entry.content })
+    }
+    // (b) The bound card's recall sections.
+    const persona = personaForAgent(agent)
+    for (const section of personaLoreSections(persona)) {
+      const keys = section.keys.length > 0 ? section.keys : autoRecallKeys(section.text, section.label)
+      const hit = keys.some((key) => lower.includes(key.toLowerCase()))
+      if (!hit) continue
+      fired += 1
+      const stored = persona.sections[section.key]
+      stored.hits = (Number(stored.hits) || 0) + 1
+      if (section.text !== '') sections.push({ id: `lore-persona-${section.key}`, text: section.text })
     }
     if (fired === 0) return null
     // Persist the hit counts (fire-and-forget: a failed write only loses the
@@ -2556,18 +2861,18 @@ function autoBindRules() {
       try {
         agent.ctx.effect(
           () => agent.ctx.get('systemPrompt').section({
-            name: `agent-switch:lore-${entry.id}`,
+            name: `agent-switch:${entry.id}`,
             // After persona and tidy, before runtime context.
             order: 8,
-            text: () => entry.content,
+            text: () => entry.text,
           }),
-          `agent-switch.lore.${entry.id}`,
+          `agent-switch.${entry.id}`,
         )
       } catch (error) {
-        ctx.logger?.warn?.(`[agent-switch] lore entry ${entry.id} was not injected: ${error?.message ?? error}`)
+        ctx.logger?.warn?.(`[agent-switch] lore section ${entry.id} was not injected: ${error?.message ?? error}`)
       }
     }
-    ctx.logger?.info?.(`[agent-switch] session ${agent?.session?.id} → ${fired} lore entry(ies) fired`)
+    ctx.logger?.info?.(`[agent-switch] session ${agent?.session?.id} → ${fired} lore section(s) fired`)
     return decision
   }
 
@@ -2795,8 +3100,9 @@ function autoBindRules() {
     if (req.method === 'POST') {
       let body
       try {
-        body = await readJsonBody(req)
+        body = await readJsonBody(req, MEDIA_BODY_LIMIT)
       } catch (error) {
+        // Media bodies carry a data URL, so they use the larger ceiling above.
         sendJson(res, 400, { ok: false, error: error?.message ?? 'invalid body' })
         return
       }

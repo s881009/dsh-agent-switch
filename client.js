@@ -84,7 +84,7 @@ window.__ModuleLoader__.load({
       extParse: '解析',
       extPickFile: '选文件',
       extPreviewTitle: '解析结果（映射成人设卡）',
-      extDefaultOff: '默认关',
+      extDefaultOff: '召回',
       extImport: '导入成人设卡',
       extImported: '外部源已导成人设卡',
       extKind_tavern: '角色卡',
@@ -94,10 +94,73 @@ window.__ModuleLoader__.load({
       autoBindHint: '开：新会话按工作区绑到对应 agent（dsh-auto-bind 的规则表）。约 +0~50 token/轮。',
       fieldTidy: '工作区整理',
       tidyHint: '开：新会话自动带上 workspace-tidy skill（tools/ 分层、归档、资产清单、AGENTS.md 指路）。约 +300 token/轮。',
+      fieldAgentsMd: '人设落盘',
+      agentsMdHint: '开：绑定的人设卡自动写进本工作区 AGENTS.md 的托管块，改卡、换卡、解绑都跟着同步；文件其余内容不动。',
       inheritPersona: '跟随系统默认人设',
-      personaHint: '分段注入：只开需要的那几段，其余不占 token。默认只注入一句话。',
+      personaHint: '分段注入：每段可设「常驻」（每轮注入）或「召回」（对话命中召回词才注入）。默认只注入一句话。',
       personaNew: '新建人设卡',
-      personaAllSections: '所有段都能开，只开需要的那几段；不注入的段不占 token。',
+      personaAllSections: '每段二选一：常驻每轮都注入；召回等对话命中召回词才注入，省 token。',
+      equipHint: '点一件装备，在下面编辑它的提示词；装备栏围着主立绘排。',
+      equipAction: '行动逻辑',
+      equipActionHint: '遇事怎么判断、行动、知道什么、何时说不确定、底线在哪。',
+      equipActionShort: '行动',
+      equipSpeech: '说话习惯',
+      equipSpeechHint: '口吻、用词、说话节奏，可含示例对话。',
+      equipSpeechShort: '说话',
+      equipHandL: '常规道具 · 左手',
+      equipHandLHint: '左手里常拿的东西，对话里能顺手用出来。',
+      equipHandLShort: '左手',
+      equipHandR: '常规道具 · 右手',
+      equipHandRHint: '右手里常拿的东西，对话里能顺手用出来。',
+      equipHandRShort: '右手',
+      equipBody: '外貌与服饰',
+      equipBodyHint: '外貌、衣着、配饰细节，对话里能被看见、被摸到。',
+      equipBodyShort: '外貌',
+      equipBack: '背景故事',
+      equipBackHint: '从哪来、角色与资历、开场处境。',
+      equipBackShort: '背景',
+      equipCarry: '随身道具',
+      equipCarryHint: '随身带着什么，需要时能像哆啦A梦一样掏出来。',
+      equipCarryShort: '随身',
+      equipTrait: '自定义特性',
+      equipTraitHint: '自己加的一条特性，最多 6 件饰品。',
+      equipTraitShort: '饰品',
+      equipAddTrait: '+ 加一件饰品',
+      equipBrief: '一句话',
+      equipBriefHint: '一句话说清他是谁。',
+      equipBriefShort: '一句话',
+      equipPersona: '性格与关系',
+      equipPersonaHint: '性格与关系，决定他怎么待人。',
+      equipPersonaShort: '性格',
+      equipExtraHint: '旧卡里没归类的零散设定和第三方导入内容。',
+      equipExtraShort: '未归类',
+      equipBase: '默认装备 · 基础设定',
+      equipBaseHint: '只留三件：一句话、性格与关系、未归类；其余旧设定已并进装备栏。',
+      equipMedia: '其它形象素材',
+      equipHead: '头部',
+      equipHand: '手部',
+      equipBodySlot: '身体',
+      equipBackSlot: '背部',
+      equipWaistSlot: '腰部',
+      equipTraitSlot: '饰品',
+      equipBaseSlot: '基础',
+      equipExtra: '未归类',
+      equipEmptySlot: '空装备，点开填写',
+      equipMode: '注入方式',
+      modeAlways: '常驻',
+      modeLorebook: '召回',
+      modeAlwaysHint: '每轮随人设卡注入',
+      modeLorebookHint: '命中召回词才注入',
+      recallKeysLabel: '召回词',
+      recallKeysHint: '留空 = 自动映射；对话里出现任一召回词，本段整段注入',
+      recallKeyAdd: '加召回词，回车确认',
+      recallKeyRemove: '删掉这个召回词',
+      recallAutoMap: '自动映射',
+      recallAutoDone: '已自动映射召回词',
+      recallAutoNone: '没映射出召回词：正文太短或都是常用词，手动加一个吧',
+      recallHits: '命中',
+      recallKeysEmpty: '暂无，点「自动映射」生成',
+      recallAddError: '这个词已经在列表里了',
       personaEdit: '编辑人设卡',
       personaEmpty: '还没有人设卡。',
       personaGroupEmpty: '这一类还没有卡。',
@@ -108,8 +171,13 @@ window.__ModuleLoader__.load({
       mediaFiles: '个文件',
       mediaUpload: '换一张',
       mediaClear: '清除',
-      mediaFailed: '图传不上去',
-      mediaTooBig: '图超过 2 MB',
+      mediaFailed: '上传失败',
+      mediaTooBig: '图片超过 4 MB 上限，没传上去，请压缩后再试',
+      mediaSaveFirst: '先保存这张卡，再传图',
+      mediaUploading: '上传中…',
+      mediaUploaded: '已上传',
+      mediaCompressed: '图太大，已自动压缩后上传',
+      mediaNetworkFailed: '上传失败：网络或服务异常，请稍后再试',
       layerNoSection: '这一层还没有段。',
       personaName: '名字',
       personaNamePlaceholder: '例如：瑶光 / 编译器老教授',
@@ -244,7 +312,7 @@ window.__ModuleLoader__.load({
       extParse: 'Parse',
       extPickFile: 'Pick file',
       extPreviewTitle: 'Parsed result (mapped to a persona card)',
-      extDefaultOff: 'off by default',
+      extDefaultOff: 'recall',
       extImport: 'Import as persona card',
       extImported: 'External source imported as a persona card',
       extKind_tavern: 'Character card',
@@ -254,10 +322,73 @@ window.__ModuleLoader__.load({
       autoBindHint: 'On: a new session binds to the agent its directory names (dsh-auto-bind rules). Roughly +0-50 tokens per turn.',
       fieldTidy: 'Workspace tidy',
       tidyHint: 'On: a new session carries the workspace-tidy skill (tools/ layering, archiving, asset inventory, AGENTS.md wayfinding). Roughly +300 tokens per turn.',
+      fieldAgentsMd: 'Persona to AGENTS.md',
+      agentsMdHint: 'On: the bound persona card is written into this workspace AGENTS.md as a managed block; editing, switching or unbinding the card keeps it in sync. The rest of the file is untouched.',
       inheritPersona: 'Follow the system default persona',
-      personaHint: 'Sectioned injection: only enabled sections cost tokens.',
+      personaHint: 'Sectioned injection: each section is 常驻 (always) or 召回 (recall on keyword hits).',
       personaNew: 'New persona',
-      personaAllSections: 'Every section is available — turn on only the ones you need; a section that is off costs no tokens.',
+      personaAllSections: 'Each section is either always-on or recalled when a conversation hits one of its keys.',
+      equipHint: 'Click a piece of equipment and edit its prompt below; the slots sit around the main portrait.',
+      equipAction: 'Action logic',
+      equipActionHint: 'How they judge and act, what they know, and when they say they are unsure or stop.',
+      equipActionShort: 'Act',
+      equipSpeech: 'Speech habits',
+      equipSpeechHint: 'Tone, word choice, rhythm, with example dialogue.',
+      equipSpeechShort: 'Speak',
+      equipHandL: 'Regular prop · Left hand',
+      equipHandLHint: 'What the left hand usually holds, usable in dialogue.',
+      equipHandLShort: 'L hand',
+      equipHandR: 'Regular prop · Right hand',
+      equipHandRHint: 'What the right hand usually holds, usable in dialogue.',
+      equipHandRShort: 'R hand',
+      equipBody: 'Looks and outfit',
+      equipBodyHint: 'Appearance, clothes and accessories that can show up in dialogue.',
+      equipBodyShort: 'Looks',
+      equipBack: 'Backstory',
+      equipBackHint: 'Where they come from, their role, and the scene they start in.',
+      equipBackShort: 'Back',
+      equipCarry: 'Carried items',
+      equipCarryHint: 'What they carry, pulled out whenever needed.',
+      equipCarryShort: 'Carry',
+      equipTrait: 'Custom trait',
+      equipTraitHint: 'A trait you add yourself; up to 6 trinkets.',
+      equipTraitShort: 'Trinket',
+      equipAddTrait: '+ Add a trinket',
+      equipBrief: 'One line',
+      equipBriefHint: 'One sentence that says who they are.',
+      equipBriefShort: 'One line',
+      equipPersona: 'Personality & ties',
+      equipPersonaHint: 'Personality and relationships: how they treat others.',
+      equipPersonaShort: 'Persona',
+      equipExtraHint: 'Loose legacy settings and unfiled third-party imports.',
+      equipExtraShort: 'Unfiled',
+      equipBase: 'Default gear · base settings',
+      equipBaseHint: 'Only three left: one line, personality & ties, unfiled; the rest now live in the equipment slots.',
+      equipMedia: 'Other media',
+      equipHead: 'Head',
+      equipHand: 'Hands',
+      equipBodySlot: 'Body',
+      equipBackSlot: 'Back',
+      equipWaistSlot: 'Waist',
+      equipTraitSlot: 'Trinket',
+      equipBaseSlot: 'Base',
+      equipExtra: 'Unfiled',
+      equipEmptySlot: 'Empty slot — click to fill',
+      equipMode: 'Injection',
+      modeAlways: 'Always',
+      modeLorebook: 'Recall',
+      modeAlwaysHint: 'injected every turn',
+      modeLorebookHint: 'injected when a key hits',
+      recallKeysLabel: 'Recall keys',
+      recallKeysHint: 'empty = auto-mapped; any key in the conversation injects the whole section',
+      recallKeyAdd: 'Add a key, press Enter',
+      recallKeyRemove: 'Remove this key',
+      recallAutoMap: 'Auto-map',
+      recallAutoDone: 'Recall keys mapped',
+      recallAutoNone: 'No keys mapped: the text is too short or all common words — add one manually',
+      recallHits: 'hits',
+      recallKeysEmpty: 'none yet — use Auto-map',
+      recallAddError: 'That key is already in the list',
       personaEdit: 'Edit persona',
       personaEmpty: 'No persona yet.',
       personaGroupEmpty: 'No card in this group yet.',
@@ -268,8 +399,13 @@ window.__ModuleLoader__.load({
       mediaFiles: 'files',
       mediaUpload: 'Replace',
       mediaClear: 'Clear',
-      mediaFailed: 'The image could not be uploaded',
-      mediaTooBig: 'The image is over 2 MB',
+      mediaFailed: 'Upload failed',
+      mediaTooBig: 'The image is over the 4 MB limit and was not uploaded; compress it and try again',
+      mediaSaveFirst: 'Save this card before uploading a picture',
+      mediaUploading: 'Uploading…',
+      mediaUploaded: 'Uploaded',
+      mediaCompressed: 'The image was large and was compressed before uploading',
+      mediaNetworkFailed: 'Upload failed: network or service error; please try again',
       layerNoSection: 'No section in this layer yet.',
       personaName: 'Name',
       personaNamePlaceholder: 'e.g. Yaoguang / Compiler professor',
@@ -498,7 +634,11 @@ window.__ModuleLoader__.load({
 .wd-media-folder{font-size:11px;text-align:center;padding:4px;word-break:break-all;
   color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
 .wd-media-empty{font-size:11px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));text-align:center;padding:4px}
+.wd-media-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85));max-width:110px;line-height:1.4}
 .wd-media-actions{display:flex;gap:6px}
+.wd-media-notice{font-size:11.5px;line-height:1.45;padding:6px 8px;border-radius:8px;max-width:100%;box-sizing:border-box}
+.wd-media-notice.error{color:#e5484d;background:rgba(229,72,77,.12);border:1px solid rgba(229,72,77,.3);font-weight:600}
+.wd-media-notice.info{color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.85))}
 .wd-avatar{width:22px;height:22px;border-radius:999px;object-fit:cover;flex:0 0 auto}
 .wd-tree-group{display:flex;flex-direction:column;gap:2px;padding:10px 0;
   border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.12))}
@@ -557,6 +697,77 @@ window.__ModuleLoader__.load({
 .wd-collapse-head{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;padding:0;
   font:inherit;color:inherit;cursor:pointer;text-align:left}
 .wd-collapse-body{padding-top:12px;display:flex;flex-direction:column;gap:12px}
+.wd-equip{display:flex;flex-direction:column;gap:12px}
+.wd-equip-stage{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;
+  grid-template-areas:"headL portrait headR" "handL portrait handR" "back portrait body" "trait1 waist trait2";
+  gap:6px 10px;padding:16px 14px;border-radius:18px;align-items:stretch;
+  border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));
+  background:radial-gradient(circle at 50% 8%,rgba(99,102,241,.13),transparent 48%),
+    radial-gradient(circle at 50% 92%,rgba(14,165,233,.10),transparent 54%),
+    var(--dsw-alias-bg-layer-2,rgba(128,128,128,.05))}
+.wd-equip-portrait{grid-area:portrait;display:flex;flex-direction:column;gap:6px;min-height:360px;min-width:0;
+  width:100%;max-width:330px;justify-self:center}
+.wd-equip-slot{appearance:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  width:56px;padding:0;border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;
+  justify-self:center;align-self:center;min-width:0}
+.wd-equip-glyph{display:flex;width:40px;height:40px;border-radius:12px;align-items:center;justify-content:center;
+  font-size:16px;font-weight:650;line-height:1;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.28));
+  background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,.04));color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));
+  transition:border-color .14s ease,box-shadow .14s ease,transform .14s ease,background .14s ease,color .14s ease}
+.wd-equip-slot:hover .wd-equip-glyph{border-color:rgba(99,102,241,.6);transform:translateY(-1px)}
+.wd-equip-slot:focus-visible{outline:none}
+.wd-equip-slot:focus-visible .wd-equip-glyph{outline:2px solid #6366f1;outline-offset:2px}
+.wd-equip-slot.filled .wd-equip-glyph{color:#fff;border-color:transparent;
+  background:linear-gradient(140deg,#6366f1,#0ea5e9);box-shadow:0 4px 12px rgba(79,70,229,.22)}
+.wd-equip-slot.empty .wd-equip-glyph{border-style:dashed}
+.wd-equip-slot.on .wd-equip-glyph{border-color:#6366f1;
+  box-shadow:0 0 0 3px rgba(99,102,241,.28),0 6px 16px rgba(79,70,229,.25)}
+.wd-equip-slot.on.empty .wd-equip-glyph{color:#6366f1;border-color:#6366f1;border-style:solid}
+.wd-equip-slot-caption{font-size:10.5px;line-height:1.25;font-weight:550;max-width:64px;
+  color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wd-equip-slot.on .wd-equip-slot-caption{color:var(--dsw-alias-label-primary,inherit);font-weight:650}
+.wd-equip-badge{display:inline-flex;width:22px;height:22px;border-radius:7px;align-items:center;justify-content:center;
+  font-size:11px;font-weight:650;flex:0 0 auto;color:#fff;background:linear-gradient(140deg,#6366f1,#0ea5e9)}
+.wd-equip-portrait .wd-media-slot{flex:1;height:100%}
+.wd-equip-portrait .wd-media-slot .wd-media-preview{width:100%;height:100%;min-height:360px;flex:1;aspect-ratio:3/4}
+.wd-equip-portrait .wd-media-slot .wd-media-preview img{object-fit:cover}
+.wd-equip-portrait .wd-media-slot .wd-media-empty{font-size:13px;font-weight:600}
+.wd-equip-traits{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:8px 14px}
+.wd-equip-add{appearance:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  width:56px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));
+  font:inherit;cursor:pointer;text-align:center}
+.wd-equip-add .wd-equip-glyph{border-style:dashed;font-size:18px}
+.wd-equip-add:hover .wd-equip-glyph{border-color:rgba(99,102,241,.6);color:var(--dsw-alias-label-primary,inherit)}
+.wd-equip-add:disabled{opacity:.45;cursor:not-allowed}
+.wd-equip-editor{display:flex;flex-direction:column;gap:9px;padding:12px 14px;border-radius:14px;
+  border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));
+  background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.05))}
+.wd-equip-editor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.wd-equip-editor-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;font-weight:650}
+.wd-equip-editor-hint{font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
+.wd-equip-editor-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wd-equip-subs{display:flex;flex-wrap:wrap;gap:6px}
+.wd-equip-sub{appearance:none;display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:11.5px;cursor:pointer;
+  border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));background:transparent;padding:3px 9px;border-radius:999px;
+  color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
+.wd-equip-sub:hover{border-color:rgba(99,102,241,.5)}
+.wd-equip-sub.on{border-color:#6366f1;color:var(--dsw-alias-label-primary,inherit);
+  background:rgba(99,102,241,.10);font-weight:600}
+.wd-equip-sub-meter{font-size:10px;opacity:.65;font-variant-numeric:tabular-nums}
+.wd-equip-base{display:flex;flex-direction:column;gap:8px;padding-top:10px;
+  border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14))}
+.wd-equip-base-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.wd-equip-base-title{font-size:12.5px;font-weight:650}
+.wd-equip-base-hint{font-size:11.5px;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
+.wd-equip-base-grid{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-start}
+@media (max-width:760px){
+  .wd-equip-stage{grid-template-columns:52px minmax(0,1fr) 52px;gap:4px 6px;padding:12px 10px}
+  .wd-equip-slot,.wd-equip-add{width:48px}
+  .wd-equip-glyph{width:36px;height:36px;font-size:15px}
+  .wd-equip-slot-caption{max-width:52px;font-size:10px}
+  .wd-equip-portrait{min-height:280px}
+  .wd-equip-portrait .wd-media-slot .wd-media-preview{min-height:280px}
+}
 .wd-scale{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;
   color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95))}
 .wd-scale input[type="range"]{width:110px;accent-color:var(--dsw-alias-brand-primary,#3b82f6);cursor:pointer}
@@ -583,41 +794,120 @@ window.__ModuleLoader__.load({
     /** Where one card's media is served from. */
     const MEDIA_BASE = `${APP_BASE}/agent-switch/media`
 
+    /** Decode a data URL and re-encode it as a smaller WebP. */
+    function shrinkDataUrl(dataUrl, maxBytes) {
+      return new Promise((resolve, reject) => {
+        const image = new Image()
+        image.onerror = () => reject(new Error('decode failed'))
+        image.onload = () => {
+          let scale = Math.min(1, 1600 / Math.max(image.naturalWidth || image.width || 1, image.naturalHeight || image.height || 1))
+          let quality = 0.86
+          let attempt = 0
+          const encode = () => {
+            const width = Math.max(1, Math.round((image.naturalWidth || image.width || 1) * scale))
+            const height = Math.max(1, Math.round((image.naturalHeight || image.height || 1) * scale))
+            const canvas = document.createElement('canvas')
+            canvas.width = width
+            canvas.height = height
+            canvas.getContext('2d').drawImage(image, 0, 0, width, height)
+            canvas.toBlob((blob) => {
+              if (blob === null) return reject(new Error('encode failed'))
+              const reader = new FileReader()
+              reader.onerror = () => reject(new Error('read failed'))
+              reader.onload = () => {
+                const encoded = String(reader.result)
+                const rawBytes = Math.floor((encoded.length - encoded.indexOf(',') - 1) * 3 / 4)
+                if (rawBytes <= maxBytes || attempt >= 8) return resolve(encoded)
+                attempt += 1
+                if (quality > 0.5) quality -= 0.12
+                else scale *= 0.82
+                encode()
+              }
+              reader.readAsDataURL(blob)
+            }, 'image/webp', quality)
+          }
+          encode()
+        }
+        image.src = dataUrl
+      })
+    }
+
     /** One upload slot: a preview, a replace button and a clear button. */
-    function MediaSlot({ slot, personaId, persona, t, busy, setNote, onUploaded }) {
+    function MediaSlot({ slot, personaId, persona, t, busy, onUploaded, big = false }) {
       const [uploading, setUploading] = useState(false)
+      const [version, setVersion] = useState(0)
+      const [notice, setNotice] = useState(null)
       const file = persona?.media?.[slot] ?? null
-      const src = file === null ? null : `${MEDIA_BASE}/${personaId}/${slot}/${file}`
+      const needsSave = personaId === undefined || personaId === null || personaId === ''
+      const src = file === null || needsSave ? null : `${MEDIA_BASE}/${personaId}/${slot}/${file}?v=${version}`
       const label = t(`media${slot[0].toUpperCase()}${slot.slice(1)}`)
       const read = (input) => {
         const picked = input.files?.[0]
         if (picked === undefined) return
-        if (picked.size > 2 * 1024 * 1024) {
-          setNote(t('mediaTooBig'))
+        if (needsSave) {
+          setNotice({ kind: 'error', text: t('mediaSaveFirst') })
+          return
+        }
+        if (picked.size > 4 * 1024 * 1024) {
+          setNotice({ kind: 'error', text: `${t('mediaTooBig')}（${(picked.size / 1048576).toFixed(1)} MB）` })
           return
         }
         const reader = new FileReader()
+        const send = (dataUrl) => fetch(`${MEDIA_BASE}/${personaId}/${slot}/${file ?? 'upload'}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ dataUrl }),
+        }).then(async (response) => ({
+          status: response.status,
+          payload: await response.json().catch(() => ({ ok: false, error: '' })),
+        }))
+        reader.onerror = () => {
+          setUploading(false)
+          setNotice({ kind: 'error', text: t('mediaNetworkFailed') })
+        }
         reader.onload = () => {
+          const original = reader.result
+          let compressed = false
           setUploading(true)
-          fetch(`${MEDIA_BASE}/${personaId}/${slot}/${file ?? 'upload'}`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ dataUrl: reader.result }),
-          })
-            .then((response) => response.json())
-            .then((payload) => {
+          setNotice({ kind: 'info', text: t('mediaUploading') })
+          send(original)
+            .then((first) => {
+              const tooLarge = (first.status === 400 || first.status === 413) &&
+                /too large|payload|is over/i.test(String(first.payload?.error ?? ''))
+              if (!tooLarge) return first
+              // Keep uploads working on an older host build whose JSON limit was 256 KB.
+              // Animated formats keep their frames; they need the raised limit.
+              const still = picked.type !== 'image/gif' && picked.type !== 'image/apng' && !picked.type.startsWith('video/')
+              if (slot === 'anim' || !still) return first
+              compressed = true
+              return shrinkDataUrl(original, 180 * 1024).then((small) => send(small))
+            })
+            .then(({ status, payload }) => {
               setUploading(false)
-              if (payload.ok === true && typeof payload.file === 'string') onUploaded(payload.file)
-              else setNote(payload.error ?? t('mediaFailed'))
+              if (payload.ok === true && typeof payload.file === 'string') {
+                setVersion((value) => value + 1)
+                onUploaded(payload.file)
+                setNotice({ kind: 'info', text: compressed ? t('mediaCompressed') : t('mediaUploaded') })
+                return
+              }
+              const detail = String(payload.error ?? '')
+              if (status === 400 || status === 413) {
+                setNotice({
+                  kind: 'error',
+                  text: /too large|payload|is over/i.test(detail) ? t('mediaTooBig') : `${t('mediaFailed')}（${detail || status}）`,
+                })
+              } else {
+                setNotice({ kind: 'error', text: detail === '' ? t('mediaNetworkFailed') : `${t('mediaFailed')}（${detail}）` })
+              }
             })
             .catch(() => {
               setUploading(false)
-              setNote(t('mediaFailed'))
+              setNotice({ kind: 'error', text: t('mediaNetworkFailed') })
             })
         }
         reader.readAsDataURL(picked)
       }
-      return h('div', { className: 'wd-media-slot' },
+      return h('div', { className: `wd-media-slot${big ? ' big' : ''}` },
         h('div', { className: 'wd-media-preview' },
           src === null
             ? h('span', { className: 'wd-media-empty' }, label)
@@ -641,17 +931,19 @@ window.__ModuleLoader__.load({
                 ? 'image/webp,image/gif,image/apng,video/webm,image/png'
                 : 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml',
               style: { display: 'none' },
-              disabled: busy || uploading,
+              disabled: busy || uploading || needsSave,
               onChange: (event) => { read(event.currentTarget); event.currentTarget.value = '' },
             }),
           ),
-          file === null ? null : h('button', {
+          file === null || needsSave ? null : h('button', {
             type: 'button',
             className: 'wd-btn sm',
             disabled: busy,
             onClick: () => onUploaded(null),
           }, t('mediaClear')),
         ),
+        needsSave ? h('div', { className: 'wd-media-hint' }, t('mediaSaveFirst')) : null,
+        notice === null ? null : h('div', { className: `wd-media-notice ${notice.kind}`, role: notice.kind === 'error' ? 'alert' : 'status' }, notice.text),
       )
     }
 
@@ -664,6 +956,17 @@ window.__ModuleLoader__.load({
     const tokensOf = (value) => Math.round(bytesOf(value) / 3.2)
 
     /**
+     * The injection mode of a section: 常驻 (always) ships every turn, 召回
+     * (lorebook) injects only when one of its recall keys appears in the
+     * conversation. Old cards carry only `on`; that maps to the mode it meant.
+     */
+    const modeOf = (section) => {
+      if (section?.mode === 'lorebook') return 'lorebook'
+      if (section?.mode === 'always') return 'always'
+      return section?.on === true ? 'always' : 'lorebook'
+    }
+
+    /**
      * Concatenation of the card's always-on sections: what actually ships each turn.
      *
      * `specs` is the flat section table (`data.personaSections`), the same list the
@@ -673,9 +976,9 @@ window.__ModuleLoader__.load({
      * 'filter')` and crashed the whole `main` slot, which is why the plugin
      * panel opened blank.
      */
-    const alwaysTextOf = (persona, specs) => (Array.isArray(specs) ? specs : [])
-      .filter((spec) => persona.sections?.[spec.key]?.on === true)
-      .map((spec) => persona.sections?.[spec.key]?.text ?? '')
+    const alwaysTextOf = (persona) => Object.values(persona?.sections ?? {})
+      .filter((section) => modeOf(section) === 'always')
+      .map((section) => section?.text ?? '')
       .join('')
 
     const packOf = (data) => (Array.isArray(data?.presetCatalog) ? data.presetCatalog : [])
@@ -701,6 +1004,7 @@ window.__ModuleLoader__.load({
       const [loreDraft, setLoreDraft] = useState(null)
       /** Which template groups are expanded; the first is open by default. */
       const [personaOpen, setPersonaOpen] = useState({})
+      const [keyDrafts, setKeyDrafts] = useState({})
       /** The draft the layer buttons read: one object every handler sees current. */
       const personaDraftRef = useRef(null)
       /** Online-source state: the card list, its metadata, the search query, and errors. */
@@ -1178,6 +1482,15 @@ window.__ModuleLoader__.load({
                         }),
                         h('span', { className: 'wd-toggle-text' }, current.tidy === true ? '开' : '关'),
                       )),
+                      field(t('fieldAgentsMd'), h('label', { className: 'wd-toggle', title: t('agentsMdHint') },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: current.agentsMd !== false,
+                          disabled: busy,
+                          onChange: (event) => setRow('set-workspace-agentsmd', { value: event.currentTarget.checked }),
+                        }),
+                        h('span', { className: 'wd-toggle-text' }, current.agentsMd !== false ? '开' : '关'),
+                      )),
                     ),
                   ),
                 )
@@ -1289,8 +1602,10 @@ window.__ModuleLoader__.load({
       const sectionLabelOf = (key) => sectionSpecs.find((item) => item.key === key)?.label ?? key
 
       const personaBanner = (persona, index) => {
-        const enabled = sectionSpecs.filter((spec) => persona.sections?.[spec.key]?.on === true)
-        const firstOn = sectionSpecs.find((spec) => persona.sections?.[spec.key]?.on === true)
+        const bannerSections = Object.values(persona.sections ?? {})
+        const enabled = bannerSections.filter((section) => modeOf(section) === 'always')
+        const recallCount = bannerSections.filter((section) => modeOf(section) === 'lorebook' && (section?.text ?? '') !== '').length
+        const firstOn = sectionSpecs.find((spec) => modeOf(persona.sections?.[spec.key]) === 'always')
           ?? sectionSpecs[0]
         const brief = persona.sections?.[firstOn?.key]?.text ?? ''
         const bound = rows.filter((row) => row.persona === persona.id).map((row) => row.title || row.path)
@@ -1312,7 +1627,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'wd-banner-desc' }, brief === '' ? '—' : brief),
           h('div', { className: 'wd-banner-foot' },
-            h('span', { className: 'wd-tag' }, `${enabled.length}/${sectionSpecs.length}`),
+            h('span', { className: 'wd-tag' }, `${t('modeAlways')}${enabled.length} · ${t('modeLorebook')}${recallCount}`),
             h('span', { className: 'wd-tag' }, `≈${tokensOf(alwaysTextOf(persona, sectionSpecs))} token/轮`),
             persona.roleMd ? h('span', { className: 'wd-tag' }, t('personaSourceRole')) : null,
             persona.source?.kind === 'agents-md' ? h('span', { className: 'wd-tag' }, t('personaSourceAgents')) : null,
@@ -1557,7 +1872,7 @@ window.__ModuleLoader__.load({
               Object.entries(draft.sections).map(([key, section]) =>
                 h('div', { key },
                   h('div', { className: 'wd-field-label' },
-                    `${sectionLabelOf(key)}${section.on === true ? '' : `（${t('extDefaultOff')}）`}`),
+                    `${sectionLabelOf(key)}${modeOf(section) === 'always' ? '' : `（${t('modeLorebook')}）`}`),
                   h('div', {
                     style: {
                       whiteSpace: 'pre-wrap', fontSize: '12px', lineHeight: 1.6, padding: '6px 9px',
@@ -1922,28 +2237,192 @@ window.__ModuleLoader__.load({
         marketOpen ? h('div', { className: 'wd-collapse-body' }, ...marketTab) : null,
       )
 
-      // The editor's identity layer starts open too: it is the one always filled.
-      if (personaDraft !== null && personaOpen.L1 === undefined) {
-        setPersonaOpen({ ...personaOpen, L1: true })
-      }
-
       if (personaDraftRef.current !== personaDraft) personaDraftRef.current = personaDraft
 
       const personaEditor = personaDraft === null ? null : (() => {
-        const used = sectionSpecs.reduce((sum, spec) => sum + (personaDraft.sections?.[spec.key]?.text?.length ?? 0), 0)
-        const alwaysText = sectionSpecs
-          .filter((spec) => personaDraft.sections?.[spec.key]?.on === true)
-          .map((spec) => personaDraft.sections?.[spec.key]?.text ?? '')
+        const draftSections = personaDraft.sections ?? {}
+        const sectionList = Object.values(draftSections)
+        const used = sectionList.reduce((sum, section) => sum + (section?.text?.length ?? 0), 0)
+        const alwaysText = sectionList
+          .filter((section) => modeOf(section) === 'always')
+          .map((section) => section?.text ?? '')
           .join('')
         const always = alwaysText.length
+        const recall = sectionList
+          .filter((section) => modeOf(section) === 'lorebook')
+          .reduce((sum, section) => sum + (section?.text?.length ?? 0), 0)
+
+        const specOf = (key) => sectionSpecs.find((item) => item.key === key)
+        const sectionOf = (key, fallbackMode = 'lorebook') => {
+          const existing = draftSections[key]
+          if (existing !== undefined) return existing
+          const spec = specOf(key)
+          const mode = spec === undefined ? fallbackMode : (spec.on === true ? 'always' : 'lorebook')
+          return { mode, on: mode === 'always', text: '', keys: [] }
+        }
+        const setSection = (key, patch) => {
+          const current = sectionOf(key, key === 'action' ? 'always' : 'lorebook')
+          setPersonaDraft({
+            ...personaDraft,
+            sections: { ...draftSections, [key]: { ...current, ...patch } },
+          })
+        }
+
+        const gearDefs = [
+          { id: 'action', pos: 'headL', glyph: '动', short: t('equipActionShort'), slot: t('equipHead'), label: t('equipAction'), hint: t('equipActionHint'), keys: ['action', 'knowledge', 'guardrail', 'bounds'], limit: 32000, defaultMode: 'always' },
+          { id: 'speech', pos: 'headR', glyph: '言', short: t('equipSpeechShort'), slot: t('equipHead'), label: t('equipSpeech'), hint: t('equipSpeechHint'), keys: ['speech', 'tone', 'voice'], limit: 32000 },
+          { id: 'handL', pos: 'handL', glyph: '左', short: t('equipHandLShort'), slot: t('equipHand'), label: t('equipHandL'), hint: t('equipHandLHint'), keys: ['handL'], limit: 32000, defaultMode: 'lorebook' },
+          { id: 'handR', pos: 'handR', glyph: '右', short: t('equipHandRShort'), slot: t('equipHand'), label: t('equipHandR'), hint: t('equipHandRHint'), keys: ['handR'], limit: 32000, defaultMode: 'lorebook' },
+          { id: 'lore', pos: 'back', glyph: '背', short: t('equipBackShort'), slot: t('equipBackSlot'), label: t('equipBack'), hint: t('equipBackHint'), keys: ['lore', 'role', 'scene'], limit: 32000 },
+          { id: 'body', pos: 'body', glyph: '身', short: t('equipBodyShort'), slot: t('equipBodySlot'), label: t('equipBody'), hint: t('equipBodyHint'), keys: ['identity'], limit: 32000 },
+          { id: 'carry', pos: 'waist', glyph: '腰', short: t('equipCarryShort'), slot: t('equipWaistSlot'), label: t('equipCarry'), hint: t('equipCarryHint'), keys: ['carry'], limit: 32000, defaultMode: 'lorebook' },
+        ]
+        const traitDefs = [1, 2, 3, 4, 5, 6].map((index) => ({
+          id: `trait${index}`,
+          keys: [`trait${index}`],
+          pos: index <= 2 ? `trait${index}` : undefined,
+          glyph: '饰',
+          short: `${t('equipTraitShort')}${index}`,
+          slot: t('equipTraitSlot'),
+          label: `${t('equipTrait')} ${index}`,
+          hint: t('equipTraitHint'),
+          limit: 32000,
+          defaultMode: 'lorebook',
+        }))
+        const filledTraits = Object.keys(draftSections)
+          .map((key) => /^trait(\d+)$/.exec(key))
+          .filter((match) => match !== null)
+          .map((match) => Number(match[1]))
+          .filter((index) => Number.isFinite(index) && index >= 1 && index <= 6)
+        const traitCount = Math.min(6, Math.max(2, personaOpen.traits ?? 0, ...filledTraits))
+        const visibleTraits = traitDefs.slice(0, traitCount)
+
+        const baseDefs = [
+          { id: 'brief', keys: ['brief'], glyph: '核', short: t('equipBriefShort'), slot: t('equipBaseSlot'), label: t('equipBrief'), hint: t('equipBriefHint'), limit: 32000, defaultMode: 'always' },
+          { id: 'persona', keys: ['persona'], glyph: '性', short: t('equipPersonaShort'), slot: t('equipBaseSlot'), label: t('equipPersona'), hint: t('equipPersonaHint'), limit: 32000 },
+          { id: 'extra', keys: ['extra'], glyph: '余', short: t('equipExtraShort'), slot: t('equipBaseSlot'), label: t('equipExtra'), hint: t('equipExtraHint'), limit: 32000 },
+        ]
+        const knownKeys = new Set([...gearDefs, ...traitDefs, ...baseDefs].flatMap((def) => def.keys))
+        for (const key of Object.keys(draftSections)) {
+          if (!knownKeys.has(key)) baseDefs[2].keys.push(key)
+        }
+        const allDefs = [...gearDefs, ...traitDefs, ...baseDefs]
+        const defOf = (id) => allDefs.find((def) => def.id === id || def.keys.includes(id))
+        const filledDef = allDefs.find((def) => def.keys.some((key) => (sectionOf(key, def.defaultMode).text ?? '').trim() !== ''))
+        const activeDef = defOf(personaOpen.equip) ?? filledDef ?? gearDefs[0]
+        const preferredSub = activeDef.keys.includes(personaOpen.sub) ? personaOpen.sub : undefined
+        const activeKey = preferredSub ?? activeDef.keys.find((key) => (sectionOf(key, activeDef.defaultMode).text ?? '').trim() !== '') ?? activeDef.keys[0]
+        const activeSection = sectionOf(activeKey, activeDef.defaultMode)
+        const activeSpec = specOf(activeKey)
+        const activeMode = modeOf(activeSection)
+        const activeKeys = Array.isArray(activeSection.keys) ? activeSection.keys : []
+        const activeLength = activeSection.text?.length ?? 0
+
+        const onUploaded = (slot) => (file) => {
+          const draft = personaDraftRef.current ?? personaDraft
+          const next = { ...draft, media: { ...(draft.media ?? {}), [slot]: file } }
+          personaDraftRef.current = next
+          setPersonaDraft(next)
+        }
+
+        const renderSlot = (def) => {
+          const filled = def.keys.some((key) => (sectionOf(key, def.defaultMode).text ?? '').trim() !== '')
+          const totalText = def.keys.reduce((sum, key) => sum + (sectionOf(key, def.defaultMode).text ?? ''), '')
+          const active = activeDef.id === def.id
+          const tooltip = `${def.label} · ${def.slot}${filled ? ` · ${totalText.length} 字 · ≈${tokensOf(totalText)} token` : ''}\n${def.hint}`
+          return h('button', {
+            key: def.id,
+            type: 'button',
+            className: `wd-equip-slot${active ? ' on' : ''} ${filled ? 'filled' : 'empty'}`,
+            style: def.pos === undefined ? undefined : { gridArea: def.pos },
+            title: tooltip,
+            'aria-label': def.label,
+            'aria-pressed': active ? 'true' : 'false',
+            onClick: () => {
+              const nextSub = def.keys.find((key) => (sectionOf(key, def.defaultMode).text ?? '').trim() !== '') ?? def.keys[0]
+              setPersonaOpen({ ...personaOpen, equip: def.id, sub: nextSub })
+            },
+          },
+            h('span', { className: 'wd-equip-glyph' }, def.glyph),
+            h('span', { className: 'wd-equip-slot-caption' }, def.short),
+          )
+        }
+
+        const addKey = () => {
+          const raw = (keyDrafts[activeKey] ?? '').trim()
+          if (raw === '') return
+          setKeyDrafts({ ...keyDrafts, [activeKey]: '' })
+          setSection(activeKey, { keys: [...new Set([...activeKeys, raw])].slice(0, 16) })
+        }
+        const autoMap = () => {
+          if ((activeSection.text ?? '').trim() === '') { setNote(t('recallAutoNone')); return }
+          setBusy(true)
+          fetch(API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'auto-keys', text: activeSection.text, label: activeDef.label }),
+          })
+            .then((response) => response.json())
+            .then((payload) => {
+              if (payload.ok === false) throw new Error(payload.error || 'auto-keys failed')
+              const found = Array.isArray(payload.keys) ? payload.keys : []
+              if (found.length === 0) { setNote(t('recallAutoNone')); return }
+              const current = personaDraftRef.current ?? personaDraft
+              const currentSection = current.sections?.[activeKey] ?? activeSection
+              const merged = [...new Set([...(Array.isArray(currentSection.keys) ? currentSection.keys : []), ...found])].slice(0, 16)
+              const next = { ...current, sections: { ...current.sections, [activeKey]: { ...currentSection, keys: merged, autoMapped: true } } }
+              personaDraftRef.current = next
+              setPersonaDraft(next)
+              setNote(t('recallAutoDone'))
+            })
+            .catch((failure) => setNote(String(failure?.message ?? failure)))
+            .finally(() => setBusy(false))
+        }
+
+        const recallStrip = activeMode === 'lorebook'
+          ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+              h('div', { className: 'wd-field-label', style: { display: 'inline-flex' } }, t('recallKeysLabel')),
+              h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' } },
+                activeKeys.length === 0
+                  ? h('span', { style: { fontSize: '12px', opacity: 0.7 } }, t('recallKeysEmpty'))
+                  : activeKeys.map((key, index) =>
+                      h('span', { key: `${key}:${index}`, className: 'wd-tag on', style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
+                        key,
+                        h('button', {
+                          type: 'button',
+                          'aria-label': t('recallKeyRemove'),
+                          style: { border: 'none', background: 'none', color: 'inherit', cursor: 'pointer', padding: 0, lineHeight: 1, fontSize: '12px' },
+                          onClick: () => setSection(activeKey, { keys: activeKeys.filter((_, i) => i !== index) }),
+                        }, '×'),
+                      ),
+                    ),
+              ),
+              h('div', { style: { display: 'flex', gap: '6px' } },
+                h('input', {
+                  className: 'wd-input',
+                  style: { flex: 1, minWidth: 0, padding: '4px 8px', fontSize: '12px' },
+                  value: keyDrafts[activeKey] ?? '',
+                  placeholder: t('recallKeysHint'),
+                  onChange: (event) => setKeyDrafts({ ...keyDrafts, [activeKey]: event.currentTarget.value }),
+                  onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); addKey() } },
+                }),
+                h('button', { type: 'button', className: 'wd-btn sm', disabled: busy, onClick: addKey }, t('recallKeyAdd')),
+                h('button', { type: 'button', className: 'wd-btn sm', disabled: busy, onClick: autoMap }, t('recallAutoMap')),
+              ),
+              activeSection.autoMapped === true
+                ? h('div', { style: { fontSize: '12px', opacity: 0.7 } }, t('recallAutoDone'))
+                : null,
+            )
+          : null
+
         return h('section', { className: 'wd-card' },
           h('div', { className: 'wd-card-head' },
             h('div', null,
               h('div', { className: 'wd-card-title' }, personaDraft.id === '' ? t('personaNew') : t('personaEdit')),
-              h('div', { className: 'wd-card-hint' }, t('personaAllSections')),
+              h('div', { className: 'wd-card-hint' }, t('equipHint')),
             ),
-            h('div', { className: `wd-meter${always > 1500 ? ' over' : ''}` },
-              `本卡 ${used} 字 · 常驻 ${always} 字 · ≈${tokensOf(alwaysText)} token/轮`),
+            h('div', { className: 'wd-meter' },
+              `每轮注入 ≈${tokensOf(alwaysText)} token · 常驻 ${always} 字 · 召回 ${recall} 字 · 全卡 ${used} 字`),
           ),
           h('input', {
             className: 'wd-input',
@@ -1952,83 +2431,119 @@ window.__ModuleLoader__.load({
             'aria-label': t('personaName'),
             onChange: (event) => setPersonaDraft({ ...personaDraft, name: event.currentTarget.value }),
           }),
-          h('div', { className: 'wd-media' },
-            ...['avatar', 'full', 'card', 'anim'].map((slot) => h(MediaSlot, {
-              key: slot,
-              slot,
-              personaId: personaDraft.id,
-              persona: personaDraft,
-              t,
-              busy,
-              setNote,
-              onUploaded: (file) => {
-                const draft = personaDraftRef.current ?? personaDraft
-                const next = { ...draft, media: { ...(draft.media ?? {}), [slot]: file } }
-                personaDraftRef.current = next
-                setPersonaDraft(next)
-              },
-            })),
-          ),
-
-          ...['L1', 'L2', 'L3'].map((id) => {
-            const specs = sectionSpecs.filter((spec) => (spec.layer ?? 'L1') === id)
-            const open = personaOpen[id] === true
-            const lit = specs.filter((spec) => personaDraft.sections?.[spec.key]?.on === true).length
-            return h('div', { key: id, className: 'wd-tree-group' },
+          h('div', { className: 'wd-equip' },
+            h('div', { className: 'wd-equip-stage' },
+              ...gearDefs.map(renderSlot),
+              h('div', { className: 'wd-equip-portrait' },
+                h(MediaSlot, {
+                  slot: 'full',
+                  personaId: personaDraft.id,
+                  persona: personaDraft,
+                  t,
+                  busy,
+                  big: true,
+                  onUploaded: onUploaded('full'),
+                }),
+              ),
+              ...visibleTraits.slice(0, 2).map(renderSlot),
+            ),
+            h('div', { className: 'wd-equip-traits' },
+              ...visibleTraits.slice(2).map(renderSlot),
               h('button', {
                 type: 'button',
-                className: 'wd-tree-head',
-                'aria-expanded': open ? 'true' : 'false',
-                onClick: () => setPersonaOpen({ ...personaOpen, [id]: !open }),
+                className: 'wd-equip-add',
+                disabled: traitCount >= 6,
+                title: traitCount >= 6 ? `${t('equipTrait')} 6/6` : t('equipAddTrait'),
+                onClick: () => {
+                  const next = Math.min(6, traitCount + 1)
+                  setPersonaOpen({ ...personaOpen, traits: next, equip: `trait${next}`, sub: `trait${next}` })
+                },
               },
-              h('span', { className: 'wd-tree-caret', style: { transform: open ? 'rotate(90deg)' : 'none' } },
-                h('svg', { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
-                  h('path', { d: 'M6 3.5 10.5 8 6 12.5' })),
+                h('span', { className: 'wd-equip-glyph' }, '+'),
+                h('span', { className: 'wd-equip-slot-caption' }, `${t('equipTraitShort')} ${traitCount}/6`),
               ),
-              h('span', { className: 'wd-tree-name' }, t(`layer${id}`)),
-              h('span', { className: 'wd-tree-count' }, `${lit}/${specs.length}`),
-              h('span', { className: 'wd-tree-hint' }, t(`layerHint${id}`)),
+            ),
+            h('div', { className: 'wd-equip-editor' },
+              h('div', { className: 'wd-equip-editor-head' },
+                h('div', null,
+                  h('div', { className: 'wd-equip-editor-title' },
+                    h('span', { className: 'wd-equip-badge' }, activeDef.glyph),
+                    h('span', null, activeDef.label),
+                    h('span', { className: 'wd-tag' }, activeDef.slot),
+                  ),
+                  h('div', { className: 'wd-equip-editor-hint' }, activeDef.hint),
+                ),
+                h('span', { className: 'wd-meter' }, `本段 ≈${tokensOf(activeSection.text)} token · ${activeLength} 字`),
               ),
-              open
-                ? h('div', { className: 'wd-tree-body' },
-                    specs.length === 0
-                      ? h('div', { className: 'wd-empty' }, t('layerNoSection'))
-                      : specs.map((spec) => {
-                          const section = personaDraft.sections?.[spec.key] ?? { on: spec.on === true, text: '' }
-                          const length = section.text?.length ?? 0
-                          return h('div', { key: spec.key, className: 'wd-section' },
-                            h('div', { className: 'wd-section-head' },
-                              h('span', { className: 'wd-section-name' }, spec.label),
-                              h('span', { className: `wd-meter${length > spec.limit ? ' over' : ''}` }, `${length}/${spec.limit}`),
-                              h('label', { className: 'wd-check' },
-                                h('input', {
-                                  type: 'checkbox',
-                                  checked: section.on === true,
-                                  onChange: (event) => setPersonaDraft({
-                                    ...personaDraft,
-                                    sections: { ...personaDraft.sections, [spec.key]: { ...section, on: event.currentTarget.checked } },
-                                  }),
-                                }),
-                                section.on === true ? '注入' : '不注入',
-                              ),
-                            ),
-                            h('textarea', {
-                              className: 'wd-textarea',
-                              rows: spec.limit > 120 ? 3 : 2,
-                              value: section.text ?? '',
-                              placeholder: spec.label,
-                              onChange: (event) => setPersonaDraft({
-                                ...personaDraft,
-                                sections: { ...personaDraft.sections, [spec.key]: { ...section, text: event.currentTarget.value } },
-                              }),
-                            }),
-                          )
-                        }),
-                  )
+              activeDef.keys.length > 1
+                ? h('div', { className: 'wd-equip-subs' }, ...activeDef.keys.map((key) => {
+                    const subSection = sectionOf(key, activeDef.defaultMode)
+                    const spec = specOf(key)
+                    const subLabel = key === 'extra' ? t('equipExtra') : key === 'action' ? t('equipAction') : (spec?.label ?? key)
+                    const subLength = subSection.text?.length ?? 0
+                    const subFilled = (subSection.text ?? '').trim() !== ''
+                    return h('button', {
+                      key,
+                      type: 'button',
+                      className: `wd-equip-sub${key === activeKey ? ' on' : ''}${subFilled ? ' filled' : ''}`,
+                      title: subLabel,
+                      onClick: () => setPersonaOpen({ ...personaOpen, equip: activeDef.id, sub: key }),
+                    },
+                      subLabel,
+                      h('span', { className: 'wd-equip-sub-meter' }, subFilled ? `≈${tokensOf(subSection.text)} tok` : '空'),
+                    )
+                  }))
                 : null,
-            )
-          }),
-
+              h('textarea', {
+                className: 'wd-textarea',
+                rows: 4,
+                value: activeSection.text ?? '',
+                placeholder: `${activeDef.keys.length > 1 ? (specOf(activeKey)?.label ?? activeDef.label) : activeDef.label}：${activeDef.hint}`,
+                onChange: (event) => setSection(activeKey, { text: event.currentTarget.value }),
+              }),
+              h('div', { className: 'wd-equip-editor-row' },
+                h('span', { className: 'wd-field-label', style: { display: 'inline-flex' } }, t('equipMode')),
+                h('select', {
+                  className: 'wd-input',
+                  style: { width: 'auto', padding: '2px 6px', fontSize: '12px' },
+                  value: activeMode,
+                  onChange: (event) => {
+                    const mode = event.currentTarget.value
+                    setSection(activeKey, { mode, on: mode === 'always' })
+                  },
+                },
+                  h('option', { value: 'always' }, t('modeAlways')),
+                  h('option', { value: 'lorebook' }, t('modeLorebook')),
+                ),
+                h('span', { className: 'wd-meter' }, activeMode === 'always' ? t('modeAlwaysHint') : t('modeLorebookHint')),
+              ),
+              recallStrip,
+            ),
+            h('div', { className: 'wd-equip-base' },
+              h('div', { className: 'wd-equip-base-head' },
+                h('span', { className: 'wd-equip-base-title' }, t('equipBase')),
+                h('span', { className: 'wd-equip-base-hint' }, t('equipBaseHint')),
+              ),
+              h('div', { className: 'wd-equip-base-grid' }, ...baseDefs.map(renderSlot)),
+            ),
+            h('div', { className: 'wd-equip-base' },
+              h('div', { className: 'wd-equip-base-head' },
+                h('span', { className: 'wd-equip-base-title' }, t('equipMedia')),
+              ),
+              h('div', { className: 'wd-media' },
+                ...['avatar', 'card', 'anim'].map((slot) => h(MediaSlot, {
+                  key: slot,
+                  slot,
+                  personaId: personaDraft.id,
+                  persona: personaDraft,
+                  t,
+                  busy,
+                  setNote,
+                  onUploaded: onUploaded(slot),
+                })),
+              ),
+            ),
+          ),
           h('div', { style: { display: 'flex', gap: '8px' } },
             h('button', {
               type: 'button',
@@ -2043,8 +2558,9 @@ window.__ModuleLoader__.load({
                   action: 'save-persona',
                   id: personaDraft.id === '' ? undefined : personaDraft.id,
                   name: personaDraft.name,
-                  template: template.id,
+                  template: personaDraft.template ?? 'minimal',
                   sections: personaDraft.sections ?? {},
+                  media: personaDraft.media ?? {},
                 }).then((ok) => {
                   if (ok) {
                     setPersonaDraft(null)
