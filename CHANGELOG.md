@@ -1,3 +1,25 @@
+## 1.7.0 — 2026-12-30
+
+- **适配 DSH 0.4.1**：`engines.dsh` 提到 `>=0.4.1-alpha.1`。0.4.1 移除了内置创造模式
+  （`cordis`），标准模式改名传统模式（`standard`），PTC 模式改名智能体模式（`ptc`），
+  极简模式默认隐藏、标准模式默认关闭。插件侧同步：
+  - 官方内置预设从五个改为四个（standard/chat/ptc/minimal），`OFFICIAL_PRESET_IDS`、
+    前端 `BUILTIN` 与 `productIds` 一并去掉 cordis；内置预设的名称和描述换成 0.4.1
+    界面文案（传统模式 / 聊天模式 / 智能体模式 / 极简模式）。
+  - 0.4.1 的 `agentPresets.list()` 不再带 `isDefault`，改为从注册表的 `defaultId` 推导，
+    预设管理页的「默认」标签恢复显示（老版本仍优先用行内 `isDefault`）。
+- **新建预设的工具包目录按 0.4.1 新架构重写**：
+  - 新增「智能体运行时（0.4.1）」组：PTC 工具注册表（`run_code` 单一入口）、
+    Cordis 运行时 API 检查、插件管理工具、插件市场工具。
+  - 新增 计划模式（`dsh-plan-mode`，带 0.4.1 官方规划指引与 planMode 隔离）、
+    待办清单（`dsh-tool-todo`）、电脑操作（`dsh-tool-cua`）。
+  - 目标模式补上 `dsh-tool-goal`；子代理委派补上 fork 分支（`subagent_fork`），
+    并去掉 0.4.1 已不存在的 `workflowEngine` 隔离。
+  - 基础行补上 `dsh-progress-updates`（0.4.1 智能体/传统模式的标配）；
+    文件搜索补上必填的 `sampleOverCapGlobResults`，网页搜索对齐 0.4.1 的
+    `fetch` + `searchTimeoutMs`。
+- 文档同步：README 的预设列表、DETAIL 中英、测试点检表 B2。
+
 ## 1.6.0 — 2026-12-24
 
 - **装备栏人设卡编辑器**：人设卡编辑器重做成游戏人物面板——主立绘在中间，装备栏围一圈：
@@ -272,4 +294,3 @@ Live2D 从「能存」走到「能动」，舞台页签放开：
 
 - 每工作区默认模型 + 总开关 + 改 DSH 系统默认模型。
 - 侧栏快捷栏入口。
-

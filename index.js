@@ -42,8 +42,12 @@ let personas = {}
 
 const DEFAULT_PREFIX = '/agent-switch'
 const STATE_VERSION = 4
-/** The presets DSH ships; the editing surface treats them as product-owned. */
-const OFFICIAL_PRESET_IDS = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
+/**
+ * The presets DSH ships; the editing surface treats them as product-owned.
+ * 0.4.1 dropped the creator preset (cordis): the shipped set is standard
+ * (传统模式), chat (聊天模式), ptc (智能体模式) and minimal (极简模式).
+ */
+const OFFICIAL_PRESET_IDS = new Set(['standard', 'chat', 'ptc', 'minimal'])
 const BODY_LIMIT = 256 * 1024
 /** Ceiling for one persona card's injected text; a card is re-sent every turn. */
 
@@ -99,6 +103,7 @@ function idOf(value) {
 /** Rows every hand-made preset starts with. */
 const BASE_ROWS = [
   { name: '@deepseek-ai/dsh-persona', config: { prefix: 'You are a coding agent powered by the {{model}} model.' } },
+  { name: '@deepseek-ai/dsh-progress-updates' },
   { name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
   { name: '@deepseek-ai/dsh-time-context' },
 ]
@@ -122,14 +127,37 @@ const COMPACTION_ROWS = [{
   ],
 }]
 
-/** Subagent delegation group. */
-const DELEGATION_ROWS = [{
+/**
+ * Subagent delegation rows, mirroring 0.4.1's agent preset: the control tool,
+ * a spawn delegation and a fork delegation. 0.4.1 dropped the
+ * workflowEngine isolation realm, so these are flat rows.
+ */
+const DELEGATION_ROWS = [
+  { name: '@deepseek-ai/dsh-tool-subagent-control', config: { interrupt: false } },
+  { name: '@deepseek-ai/dsh-tool-subagent', config: { provider: 'spawn', toolName: 'subagent', modelSelection: true, modelDiscovery: true } },
+  { name: '@deepseek-ai/dsh-tool-subagent', config: { provider: 'fork', toolName: 'subagent_fork' } },
+]
+
+/** The plan-mode guidance 0.4.1 ships with its agent presets. */
+const PLAN_MODE_SECTION = `You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.`
+
+/** Plan mode group: the plan-mode plugin under its own isolation realm. */
+const PLANNING_ROWS = [{
   name: 'cordis:group',
   group: true,
-  isolate: { workflowEngine: true },
+  isolate: { planMode: true },
   config: [
-    { name: '@deepseek-ai/dsh-tool-subagent-control', config: { interrupt: false } },
-    { name: '@deepseek-ai/dsh-tool-subagent', config: { provider: 'spawn', toolName: 'subagent', modelSelection: true, modelDiscovery: false } },
+    { name: '@deepseek-ai/dsh-plan-mode', config: { section: PLAN_MODE_SECTION } },
   ],
 }]
 
@@ -142,25 +170,18 @@ const TOOL_CATALOG = [
     group: '文件与命令',
     items: [
       { key: 'fs', label: '文件读写 / 编辑', rows: () => [{ name: '@deepseek-ai/dsh-tool-fs' }] },
-      { key: 'fs-search', label: '文件搜索', rows: () => [{ name: '@deepseek-ai/dsh-tool-fs-search' }] },
+      { key: 'fs-search', label: '文件搜索', rows: () => [{ name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } }] },
       { key: 'shell', label: 'Shell 命令（按平台自动选 bash/pwsh）', rows: shellRows },
-    ],
-  },
-  {
-    group: '会话与交付',
-    items: [
       { key: 'jobs', label: '后台任务', rows: () => [{ name: '@deepseek-ai/dsh-tool-jobs' }] },
       { key: 'schedule', label: '定时任务', rows: () => [{ name: '@deepseek-ai/dsh-tool-schedule' }] },
-      { key: 'goal', label: '/goal 目标模式', rows: () => [{ name: '@deepseek-ai/dsh-command-goal' }] },
-      { key: 'present', label: '交付文件卡片', rows: () => [{ name: '@deepseek-ai/dsh-tool-present' }] },
-      { key: 'ask-user', label: '向你提问', rows: () => [{ name: '@deepseek-ai/dsh-tool-ask-user' }] },
     ],
   },
   {
     group: '联网与文档',
     items: [
-      { key: 'web', label: '网页搜索 / 抓取', rows: () => [{ name: '@deepseek-ai/dsh-tool-web', config: { fetch: true } }] },
+      { key: 'web', label: '网页搜索 / 抓取', rows: () => [{ name: '@deepseek-ai/dsh-tool-web', config: { fetch: true, searchTimeoutMs: 60000 } }] },
       { key: 'document', label: '文档读写（Office / PDF）', rows: () => [{ name: '@deepseek-ai/dsh-tool-document' }] },
+      { key: 'cua', label: '电脑操作（Cua，需 Host 开启）', rows: () => [{ name: '@deepseek-ai/dsh-tool-cua', config: { exposedTool: 'cua' } }] },
     ],
   },
   {
@@ -175,12 +196,39 @@ const TOOL_CATALOG = [
         ],
       },
       { key: 'compaction', label: '上下文压缩（建议开）', rows: () => COMPACTION_ROWS },
+      { key: 'plan-mode', label: '计划模式（先规划后执行）', rows: () => PLANNING_ROWS },
+    ],
+  },
+  {
+    group: '目标与待办',
+    items: [
+      { key: 'goal', label: '/goal 目标模式', rows: () => [
+        { name: '@deepseek-ai/dsh-command-goal' },
+        { name: '@deepseek-ai/dsh-tool-goal' },
+      ] },
+      { key: 'todo', label: '待办清单（todo_write）', rows: () => [{ name: '@deepseek-ai/dsh-tool-todo', config: { allowParallelInProgress: true } }] },
     ],
   },
   {
     group: '委派',
     items: [
-      { key: 'subagent', label: '子代理委派', rows: () => DELEGATION_ROWS },
+      { key: 'subagent', label: '子代理委派（spawn + fork）', rows: () => DELEGATION_ROWS },
+    ],
+  },
+  {
+    group: '交互与交付',
+    items: [
+      { key: 'ask-user', label: '向你提问', rows: () => [{ name: '@deepseek-ai/dsh-tool-ask-user' }] },
+      { key: 'present', label: '交付文件卡片', rows: () => [{ name: '@deepseek-ai/dsh-tool-present' }] },
+    ],
+  },
+  {
+    group: '智能体运行时（0.4.1）',
+    items: [
+      { key: 'ptc-registry', label: 'PTC 工具注册表（run_code 单一入口）', rows: () => [{ name: '@deepseek-ai/dsh-tool-registry-ptc' }] },
+      { key: 'cordis', label: 'Cordis 运行时 API 检查', rows: () => [{ name: '@deepseek-ai/dsh-tool-cordis' }] },
+      { key: 'plugin-manager', label: '插件管理工具', rows: () => [{ name: '@deepseek-ai/dsh-plugin-manager/tools', disabled: { __jsExpr: "!ctx.get('profileContext')" } }] },
+      { key: 'plugin-market', label: '插件市场工具', rows: () => [{ name: '@deepseek-ai/dsh-plugin-market/tools', disabled: { __jsExpr: "!ctx.get('profileContext')" } }] },
     ],
   },
 ]
@@ -1309,7 +1357,10 @@ function cleanState(raw) {
     if (key === '' || entry === null || typeof entry !== 'object') continue
     // Version 1 stored the selection itself; version 2 nests it under `model`.
     const model = cleanSelection(entry.model ?? entry)
-    const agentPreset = text(entry.agentPreset ?? entry.preset)
+    // 0.4.1 removed the built-in creator preset (cordis). Its saved defaults
+    // migrate to the agent preset (ptc), the current version's default mode.
+    const storedPreset = text(entry.agentPreset ?? entry.preset)
+    const agentPreset = storedPreset === 'cordis' ? 'ptc' : storedPreset
     const permissionPreset = text(entry.permissionPreset)
     const persona = idOf(entry.persona)
     // Auto-binding is a per-workspace switch: on binds the new session to the
@@ -1713,13 +1764,17 @@ export function apply(ctx, config = {}) {
   async function presetRowsOfRoster() {
     const registry = ctx.get('agentPresets')
     if (registry === undefined) return []
-    try {
+   try {
       const rows = await registry.list()
       const definitions = registry.definitions
+      // 0.4.1's list() no longer carries isDefault; the registry's defaultId
+      // getter does. Older cores publish it per row, so prefer that when present.
+      const defaultId = typeof registry.defaultId === 'string' ? registry.defaultId : undefined
       return rows.map((row) => {
         const plugins = definitions?.get?.(row.id)?.config?.plugins
         return {
           ...row,
+          isDefault: row.isDefault === undefined ? (defaultId !== undefined && row.id === defaultId) : row.isDefault,
           tools: plugins === undefined ? [] : toolKeysOfPlugins(plugins),
         }
       })

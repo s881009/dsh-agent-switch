@@ -23,31 +23,29 @@ window.__ModuleLoader__.load({
     /** Set in apply(); the page reads the Host model catalog through it. */
     let clientCtx = null
 
-    // Names and one-liners of the five shipped presets live in the preset
+    // Names and one-liners of the shipped presets live in the preset
     // package's client locale rather than in the roster, so they are mirrored
-    // here; every other preset publishes its own.
-    const BUILTIN = {
-      standard: {
-        name: '标准模式',
-        description: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
-      },
-      chat: {
-        name: '聊天模式',
-        description: '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
-      },
-      ptc: {
-        name: 'PTC 模式',
-        description: '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。',
-      },
-      minimal: {
-        name: '极简模式',
-        description: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
-      },
-      cordis: {
-        name: '创造模式',
-        description: '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面，也能组合工具和提示词，创建自己的模式。',
-      },
-    }
+    // here; every other preset publishes its own. 0.4.1 shipped four: the
+    // creator preset (cordis) was dropped, standard became 传统模式 and ptc
+    // became 智能体模式.
+   const BUILTIN = {
+     standard: {
+        name: '传统模式',
+        description: 'Agent 直接调用工具来检索资料、编辑文件和运行命令，适用于依赖直接调用工具的工作流。',
+     },
+     chat: {
+       name: '聊天模式',
+       description: '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
+     },
+     ptc: {
+        name: '智能体模式',
+        description: '编写代码、撰写文档、分析数据。开启「自动电脑操作」后，智能体还可以操作你授权的应用。',
+     },
+     minimal: {
+       name: '极简模式',
+       description: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
+     },
+   }
 
     const zh = {
       nav: '智能体切换',
@@ -1255,7 +1253,7 @@ window.__ModuleLoader__.load({
       const roster = Array.isArray(data?.agentPresets) ? data.agentPresets : []
       const myIds = new Set(mine.map((preset) => preset.id))
       /** The presets the product ships; their display copy comes from the app. */
-      const productIds = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis'])
+      const productIds = new Set(['standard', 'chat', 'ptc', 'minimal'])
       const official = roster.filter((preset) => !myIds.has(preset.id) && productIds.has(preset.id))
       /** Everything else the deployment declared: read-only for us, but the owner may
        *  edit or remove it — it is not the product's. */
